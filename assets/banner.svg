@@ -1,0 +1,90 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 340" width="100%" height="100%" role="img" aria-label="The Machine Learning, LLM and Agentic AI Field Guide">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#090d1a"/>
+      <stop offset="50%" stop-color="#111833"/>
+      <stop offset="100%" stop-color="#1b1438"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="35%" stop-color="#818cf8"/>
+      <stop offset="70%" stop-color="#c084fc"/>
+      <stop offset="100%" stop-color="#f472b6"/>
+    </linearGradient>
+    <linearGradient id="pill" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#1e293b"/>
+      <stop offset="100%" stop-color="#1e1b4b"/>
+    </linearGradient>
+    <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
+      <path d="M 40 0 L 0 0 0 40" fill="none" stroke="#334155" stroke-width="0.6" stroke-opacity="0.35"/>
+    </pattern>
+  </defs>
+
+  <!-- Background & Subtle Grid -->
+  <rect width="1280" height="340" rx="18" fill="url(#bg)"/>
+  <rect width="1280" height="340" rx="18" fill="url(#grid)"/>
+
+  <!-- Top Accent Bar -->
+  <rect x="0" y="0" width="1280" height="5" rx="2.5" fill="url(#accent)"/>
+
+  <!-- Decorative Tensor / Graph Nodes (Right Side) -->
+  <g opacity="0.24" stroke="url(#accent)" stroke-width="1.5" fill="none">
+    <line x1="980" y1="75" x2="1085" y2="120"/>
+    <line x1="980" y1="165" x2="1085" y2="120"/>
+    <line x1="980" y1="165" x2="1085" y2="220"/>
+    <line x1="980" y1="255" x2="1085" y2="220"/>
+    <line x1="1085" y1="120" x2="1195" y2="170"/>
+    <line x1="1085" y1="220" x2="1195" y2="170"/>
+    <circle cx="980" cy="75" r="9" fill="#38bdf8"/>
+    <circle cx="980" cy="165" r="9" fill="#818cf8"/>
+    <circle cx="980" cy="255" r="9" fill="#c084fc"/>
+    <circle cx="1085" cy="120" r="11" fill="#818cf8"/>
+    <circle cx="1085" cy="220" r="11" fill="#c084fc"/>
+    <circle cx="1195" cy="170" r="13" fill="#f472b6"/>
+  </g>
+
+  <!-- Eyebrow Badge -->
+  <rect x="64" y="46" width="380" height="30" rx="15" fill="url(#pill)" stroke="#475569" stroke-width="1"/>
+  <text x="82" y="66" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif" font-size="13" font-weight="600" fill="#38bdf8" letter-spacing="1.2">
+    OPEN-SOURCE ENGINEERING FIELD GUIDE · v1.0
+  </text>
+
+  <!-- Main Title -->
+  <text x="64" y="132" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif" font-size="44" font-weight="800" fill="#f8fafc" letter-spacing="-0.8">
+    Machine Learning, LLMs &amp; Agentic AI
+  </text>
+
+  <!-- Subtitle -->
+  <text x="64" y="176" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif" font-size="20" font-weight="400" fill="#cbd5e1">
+    Mathematical Foundations · Architecture Internals · Production Playbooks · Failure-Mode Diagnostics
+  </text>
+
+  <!-- Equation Strip -->
+  <text x="64" y="218" font-family="'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace" font-size="14.5" fill="#94a3b8">
+    SVD &amp; KL(P||Q)  →  GBDT 2nd-Order Gain  →  RoPE · GQA · MLA · MoE  →  DPO &amp; GRPO  →  MCP · Roofline · Flow Matching
+  </text>
+
+  <!-- Module Pills -->
+  <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif" font-size="13" font-weight="600">
+    <rect x="64" y="256" width="128" height="34" rx="8" fill="#0f172a" stroke="#0284c7" stroke-width="1.2"/>
+    <text x="128" y="278" text-anchor="middle" fill="#7dd3fc">I. Foundations</text>
+
+    <rect x="204" y="256" width="136" height="34" rx="8" fill="#0f172a" stroke="#4f46e5" stroke-width="1.2"/>
+    <text x="272" y="278" text-anchor="middle" fill="#a5b4fc">II. Classical ML</text>
+
+    <rect x="352" y="256" width="144" height="34" rx="8" fill="#0f172a" stroke="#7c3aed" stroke-width="1.2"/>
+    <text x="424" y="278" text-anchor="middle" fill="#c4b5fd">III. Deep Learning</text>
+
+    <rect x="508" y="256" width="174" height="34" rx="8" fill="#0f172a" stroke="#9333ea" stroke-width="1.2"/>
+    <text x="595" y="278" text-anchor="middle" fill="#d8b4fe">IV. Transformers &amp; LLMs</text>
+
+    <rect x="694" y="256" width="134" height="34" rx="8" fill="#0f172a" stroke="#c026d3" stroke-width="1.2"/>
+    <text x="761" y="278" text-anchor="middle" fill="#f0abfc">V. Agentic AI</text>
+
+    <rect x="840" y="256" width="184" height="34" rx="8" fill="#0f172a" stroke="#db2777" stroke-width="1.2"/>
+    <text x="932" y="278" text-anchor="middle" fill="#f9a8d4">VI. Production &amp; Frontiers</text>
+
+    <rect x="1036" y="256" width="164" height="34" rx="8" fill="#0f172a" stroke="#14b8a6" stroke-width="1.2"/>
+    <text x="1118" y="278" text-anchor="middle" fill="#5eead4">VII. System Playbooks</text>
+  </g>
+</svg>

@@ -1,0 +1,27 @@
+name: "Mathematical, Code, or Technical Errata"
+description: "Report an equation typo, complexity bound issue, broken link, or code snippet bug."
+title: "[Errata]: "
+labels: ["errata", "documentation"]
+body:
+  - type: input
+    id: chapter
+    attributes:
+      label: "Chapter / File Path"
+      description: "Which Markdown file contains the issue?"
+      placeholder: "e.g., docs/04-transformers-and-llms/01-attention-mechanisms-and-transformer-architectures.md"
+    validations:
+      required: true
+  - type: textarea
+    id: current
+    attributes:
+      label: "Current Formulation or Snippet"
+      description: "Quote the exact equation, table row, or code line."
+    validations:
+      required: true
+  - type: textarea
+    id: correction
+    attributes:
+      label: "Proposed Correction & Justification"
+      description: "Provide the corrected mathematical formulation or code and cite a primary reference if applicable."
+    validations:
+      required: true

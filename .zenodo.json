@@ -1,0 +1,32 @@
+{
+  "title": "The Machine Learning, LLM & Agentic AI Field Guide: Mathematical Foundations, Architecture Internals, and Production Systems Notes",
+  "description": "An open-source technical reference and production engineering field guide covering mathematical foundations, classical ML and gradient boosting, deep learning dynamics, modern Transformer/LLM internals (GQA, MLA, RoPE, MoE, Chinchilla scaling, Hybrid RAG, LoRA, RLHF, DPO, GRPO, test-time compute), multi-agent orchestration and MCP protocols, agent evaluation harnesses, GPU roofline KV-cache optimization, quantization, Flow Matching/diffusion, and LLMOps governance.",
+  "upload_type": "publication",
+  "publication_type": "book",
+  "Access_right": "open",
+  "license": "cc-by-4.0",
+  "version": "1.0.0",
+  "creators": [
+    {
+      "name": "Makineni, Tejo Vardhan"
+    }
+  ],
+  "keywords": [
+    "machine learning",
+    "deep learning",
+    "large language models",
+    "transformers",
+    "agentic AI",
+    "retrieval-augmented generation",
+    "inference optimization",
+    "MLOps",
+    "AI system design"
+  ],
+  "related_identifiers": [
+    {
+      "identifier": "https://github.com/tejovardhan-makineni/mlearning",
+      "relation": "isSupplementedBy",
+      "scheme": "url"
+    }
+  ]
+}

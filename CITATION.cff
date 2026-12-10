@@ -1,0 +1,34 @@
+cff-version: 1.2.0
+message: "If you reference or adapt these notes in research, engineering documentation, or teaching, please cite this work as below."
+title: "The Machine Learning, LLM & Agentic AI Field Guide: Mathematical Foundations, Architecture Internals, and Production Systems Notes"
+abstract: >-
+  An open-source technical handbook and reference field guide spanning
+  mathematical foundations (linear algebra, information theory, experimental
+  statistics), classical machine learning and second-order gradient boosting,
+  deep learning optimization and mixed-precision stability, modern Transformer
+  and LLM architectures (GQA, MLA, RoPE, Sparse MoE, scaling laws, hybrid RAG,
+  PEFT, RLHF, DPO, GRPO, test-time compute), multi-agent systems and the Model
+  Context Protocol (MCP), and production inference engineering (GPU roofline
+  analysis, KV-cache sizing, quantization, diffusion/flow matching, and LLMOps
+  drift governance).
+type: dataset
+version: "1.0.0"
+date-released: "2026-12-10"
+license: CC-BY-4.0
+license-url: "https://creativecommons.org/licenses/by/4.0/"
+repository-code: "https://github.com/tejovardhan-makineni/machine-learning-notes"
+url: "https://tejovardhan-makineni.github.io/machine-learning-notes/"
+keywords:
+  - machine-learning
+  - deep-learning
+  - large-language-models
+  - transformers
+  - agentic-ai
+  - model-context-protocol
+  - retrieval-augmented-generation
+  - inference-optimization
+  - mlops
+  - system-design
+authors:
+  - family-names: "Makineni"
+    given-names: "Tejo Vardhan"

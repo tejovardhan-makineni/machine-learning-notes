@@ -1,0 +1,33 @@
+name: "New Topic, Failure Mode, or System Design Proposal"
+description: "Propose a new section, production failure mode, or architectural playbook."
+title: "[Proposal]: "
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: part
+    attributes:
+      label: "Target Handbook Part"
+      options:
+        - "Part I: Mathematical & Data Foundations"
+        - "Part II: Classical Machine Learning"
+        - "Part III: Deep Learning"
+        - "Part IV: Transformers & Large Language Models"
+        - "Part V: Agentic AI & Autonomous Systems"
+        - "Part VI: GenAI Production Systems & Multimodal Frontiers"
+        - "Part VII: Reference & System Design Playbooks"
+    validations:
+      required: true
+  - type: textarea
+    id: motivation
+    attributes:
+      label: "Engineering / Mathematical Scope"
+      description: "What core formulations, trade-offs, and production failure modes should this section cover?"
+    validations:
+      required: true
+  - type: textarea
+    id: references
+    attributes:
+      label: "Primary Literature / Systems References"
+      description: "List relevant papers (arXiv/DOI) or open-source systems documentation."
+    validations:
+      required: false
