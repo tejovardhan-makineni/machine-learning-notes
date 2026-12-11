@@ -9,11 +9,11 @@ Beyond parametric hyperplanes and axis-aligned trees lies geometric, kernelized,
 Instance-based, kernel, and clustering learners depend directly on the geometry of metric spaces $(\mathbb{R}^d, \mathrm{dist})$:
 - **Minkowski $L_p$ Metric:** $d_p(\mathbf{x}, \mathbf{z}) = \left(\sum_{j=1}^d |x_j - z_j|^p\right)^{1/p}$ ($p=2$ isotropic Euclidean; $p=1$ axis-sum Manhattan; $p \to \infty$ worst-coordinate Chebyshev).
 - **Cosine Dissimilarity:** $d_{\cos}(\mathbf{x}, \mathbf{z}) = 1 - \frac{\mathbf{x}^\top \mathbf{z}}{\|\mathbf{x}\|_2 \|\mathbf{z}\|_2}$, measuring angular separation invariant to positive vector rescaling (equals $\frac{1}{2}\|\tilde{\mathbf{x}} - \tilde{\mathbf{z}}\|_2^2$ on $L_2$-unit-normalized embeddings).
-- **Mahalanobis Distance:** $d_{\mathbf{\Sigma}}(\mathbf{x}, \mathbf{z}) = \sqrt{(\mathbf{x} - \mathbf{z})^\top \mathbf{\Sigma}^{-1}(\mathbf{x} - \mathbf{z})}$, applying whitening $\mathbf{\Sigma}^{-1/2}$ so correlated elliptical contours become isotropic unit spheres.
+- **Mahalanobis Distance:** $d_{\boldsymbol{\Sigma}}(\mathbf{x}, \mathbf{z}) = \sqrt{(\mathbf{x} - \mathbf{z})^\top \boldsymbol{\Sigma}^{-1}(\mathbf{x} - \mathbf{z})}$, applying whitening $\boldsymbol{\Sigma}^{-1/2}$ so correlated elliptical contours become isotropic unit spheres.
 
 ### High-Dimensional Distance Concentration
 Low-dimensional geometric intuition collapses rapidly as ambient dimension $d \to \infty$ (**Curse of Dimensionality**):
-1. **Exponential Volume Depletion & Shell Concentration:** Required grid samples to maintain fixed local resolution $\delta$ scale exponentially as $(1/\delta)^d$. Meanwhile, the inscribed hypersphere-to-hypercube volume ratio $\frac{\pi^{d/2}}{2^d \Gamma(d/2 + 1)} \to 0$ ($\approx 1.6 \times 10^{-8}$ at $d = 35$), and $1 - (1 - \epsilon)^d \to 1$ of a ball's volume concentrates inside its thin $\epsilon$-outer shell.
+1. **Exponential Volume Depletion & Shell Concentration:** Required grid samples to maintain fixed local resolution $\delta$ scale exponentially as $(1/\delta)^d$. Meanwhile, the inscribed hypersphere-to-hypercube volume ratio $\frac{\pi^{d/2}}{2^d \Gamma(d/2 + 1)} \to 0$ ($\approx 2.5 \times 10^{-8}$ at $d = 20$ and $\approx 9.7 \times 10^{-18}$ at $d = 35$), and $1 - (1 - \epsilon)^d \to 1$ of a ball's volume concentrates inside its thin $\epsilon$-outer shell.
 2. **Relative Distance Contrast Collapse (Beyer et al., 1999):** For i.i.d. coordinates with finite moments, the relative difference between the farthest and nearest point to any query shrinks to zero in probability:
 
 $$
@@ -62,9 +62,18 @@ $$
 | Mercer Kernel | Mathematical Definition $K(\mathbf{x}, \mathbf{z})$ | Implicit Feature Dimension | Key Hyperparameters & Inductive Bias |
 | :--- | :--- | :--- | :--- |
 | **Linear** | $\mathbf{x}^\top \mathbf{z}$ | $d$ (original space) | $C$ only; fast primal solver for sparse high-$d$ text/genomics. |
-| **Polynomial** | $(\gamma\,\mathbf{x}^\top \mathbf{z} + r)^p$ | $\binom{d + p}{p}$ monomials | Degree $p$, coef $r$; explicit degree-$p$ feature conjunctions. |
-| **Gaussian RBF** | $\exp\!\big(-\gamma \lVert\mathbf{x} - \mathbf{z}\rVert_2^2\big)$ | $\infty$ (smooth $C^\infty$ RKHS) | Bandwidth $\gamma$: large $\gamma$ overfits spiky islands; small $\gamma \to$ linear. |
-| **Laplacian / Matérn-1/2** | $\exp\!\big(-\gamma \lVert\mathbf{x} - \mathbf{z}\rVert_2\big)$ | $\infty$ (rougher $C^0$ paths) | Captures non-smooth physical/spatial processes better than Gaussian RBF. |
+| **Polynomial** | $(\gamma\,\mathbf{x}^\top \mathbf{z} + r)^p$ ($\gamma > 0, r \ge 0, p \in \mathbb{N}$) | $\binom{d + p}{p}$ monomials | Mercer PSD requires $\gamma > 0, r \ge 0, p \in \mathbb{N}$; explicit degree-$p$ feature conjunctions. |
+| **Gaussian RBF** | $\exp\!\big(-\gamma \lVert\mathbf{x} - \mathbf{z}\rVert_2^2\big)$ ($\gamma > 0$) | $\infty$ (smooth $C^\infty$ RKHS) | Bandwidth $\gamma$: large $\gamma$ overfits spiky islands; small $\gamma \to$ linear. |
+| **Laplacian / Matérn-1/2** | $\exp\!\big(-\gamma \lVert\mathbf{x} - \mathbf{z}\rVert_2\big)$ ($\gamma > 0$) | $\infty$ (rougher $C^0$ paths) | Captures non-smooth physical/spatial processes better than Gaussian RBF. |
+
+### Gaussian Processes (GP): Non-Parametric Kernel Uncertainty ($\mathcal{O}(n^3)$)
+Placing a zero-mean **Gaussian Process** prior $f \sim \mathcal{GP}\big(0, K(\cdot, \cdot)\big)$ over functions with i.i.d. Gaussian observation noise $y_i = f(\mathbf{x}_i) + \epsilon_i$ ($\epsilon_i \sim \mathcal{N}(0, \sigma_n^2)$) induces a joint multivariate normal distribution over training targets $\mathbf{y} \in \mathbb{R}^n$ and test function value $f_* = f(\mathbf{x}_*)$. With Gram matrix $\mathbf{K}_{ij} = K(\mathbf{x}_i, \mathbf{x}_j)$ and query kernel vector $\mathbf{k}_* = [K(\mathbf{x}_1, \mathbf{x}_*), \dots, K(\mathbf{x}_n, \mathbf{x}_*)]^\top$, exact Gaussian conditioning yields $f(\mathbf{x}_*) \mid \mathbf{X}, \mathbf{y}, \mathbf{x}_* \sim \mathcal{N}\big(\mu_*(\mathbf{x}_*), \sigma_*^2(\mathbf{x}_*)\big)$:
+
+$$
+\mu_*(\mathbf{x}_*) = \mathbf{k}_*^\top (\mathbf{K} + \sigma_n^2 \mathbf{I}_n)^{-1}\mathbf{y}, \qquad \sigma_*^2(\mathbf{x}_*) = K(\mathbf{x}_*, \mathbf{x}_*) - \mathbf{k}_*^\top (\mathbf{K} + \sigma_n^2 \mathbf{I}_n)^{-1}\mathbf{k}_*
+$$
+
+While $\mu_*(\mathbf{x}_*)$ coincides with Kernel Ridge Regression, $\sigma_*^2(\mathbf{x}_*)$ delivers closed-form **epistemic uncertainty** that shrinks near observed points and inflates back to prior variance $K(\mathbf{x}_*, \mathbf{x}_*)$ away from data (the engine of small-budget Bayesian Optimization). Because Cholesky factorization $\mathbf{L}\mathbf{L}^\top = \mathbf{K} + \sigma_n^2 \mathbf{I}_n$ scales as **$\mathcal{O}(n^3)$ time and $\mathcal{O}(n^2)$ memory**, exact GPs are limited to $n \lesssim 10^4$, beyond which Sparse Variational Inducing-Point GPs ($\mathcal{O}(n m^2)$ for $m \ll n$ landmarks) or Random Fourier Features are required.
 
 ---
 
@@ -73,14 +82,22 @@ $$
 | Unsupervised Method | Time / RAM Complexity | Core Geometric Assumption | Critical Knobs | Primary Failure Mode |
 | :--- | :--- | :--- | :--- | :--- |
 | **K-Means / K-Means++** | $O(nkdi)$, $O((n+k)d)$ | Isotropic equal-radius convex spheres | Cluster count $k$ | Splits elongated/non-convex clusters; mean pulled by outliers |
+| **Gaussian Mixture (GMM / EM)** | $O(nk d^2 i + ikd^3)$, $O(nk + kd^2)$ | Soft elliptical Gaussian components | $k$, covariance type (`full`/`diag`), $\epsilon_{\mathrm{reg}}$ | Singular covariance collapse without diagonal jitter $\epsilon_{\mathrm{reg}}\mathbf{I}_d$; local optima |
 | **Hierarchical (Ward)** | $O(n^2 \log n)$, $O(n^2)$ | Nested variance-minimizing dendrogram | Linkage, cut height | $O(n^2)$ distance matrix exhausts RAM above $n \approx 5 \times 10^4$ |
 | **DBSCAN / HDBSCAN** | $O(n\log n)$ low-$d$; $O(n^2)$ high-$d$ | Contiguous high-density valleys + noise | `min_samples` (+ $\varepsilon$) | Fixed-$\varepsilon$ DBSCAN fails across varying cluster densities |
 | **SVD-PCA** | $O(ndk)$ randomized SVD | Orthogonal linear variance subspace | Rank $k$ / var ratio | Cannot unroll curved nonlinear manifolds; scale-sensitive |
 | **t-SNE / UMAP** | $O(n \log n)$ via ANN / trees | Local conditional / fuzzy simplicial graph | `perplexity` / `n_neighbors` | **Global inter-cluster distances & visual cluster areas are meaningless** |
 
 - **K-Means++ ($O(nkdi)$):** Lloyd's coordinate descent alternates Voronoi assignment and centroid averaging on non-convex inertia $J = \sum_{c=1}^k \sum_{\mathbf{x}_i \in C_c} \|\mathbf{x}_i - \boldsymbol{\mu}_c\|_2^2$. **K-Means++** samples each new seed centroid with probability proportional to squared distance $D(\mathbf{x})^2$ from existing seeds, guaranteeing $O(\log k)$-competitive expected inertia.
+- **Gaussian Mixture Models (GMM) & Expectation-Maximization (EM):** Models density $p(\mathbf{x} \mid \boldsymbol{\Theta}) = \sum_{c=1}^k \pi_c\,\mathcal{N}(\mathbf{x} \mid \boldsymbol{\mu}_c, \boldsymbol{\Sigma}_c)$ ($\sum_c \pi_c = 1$), relaxing hard spherical $K$-Means into **soft posterior responsibilities** over arbitrarily oriented **elliptical covariances** $\boldsymbol{\Sigma}_c$. Introducing auxiliary latent distribution $q_i(z_i = c)$ and applying **Jensen's inequality** to $\ln \sum_{c=1}^k q_i(c)\frac{p(\mathbf{x}_i, z_i=c \mid \boldsymbol{\Theta})}{q_i(c)}$ derives the **Evidence Lower Bound (ELBO)**—the exact variational precursor to Variational Autoencoders (VAEs) in [Chapter 3.3](../03-deep-learning/03-cnns-sequence-models-and-latent-generative-models.md):
+
+$$
+\ln p(\mathbf{x}_i \mid \boldsymbol{\Theta}) \ge \sum_{c=1}^k q_i(c)\ln\frac{\pi_c\,\mathcal{N}(\mathbf{x}_i \mid \boldsymbol{\mu}_c, \boldsymbol{\Sigma}_c)}{q_i(c)} = \ln p(\mathbf{x}_i \mid \boldsymbol{\Theta}) - D_{\mathrm{KL}}\!\big(q_i \parallel p(z_i \mid \mathbf{x}_i, \boldsymbol{\Theta})\big)
+$$
+
+  **EM** ascends log-likelihood monotonically by alternating: (1) **E-step**, setting $q_i(c) = \gamma_{ic} = P(z_i = c \mid \mathbf{x}_i, \boldsymbol{\Theta}^{(t)})$ to zero out $D_{\mathrm{KL}}$; and (2) **M-step**, updating $\pi_c = N_c / n$, $\boldsymbol{\mu}_c = \frac{1}{N_c}\sum_i \gamma_{ic}\mathbf{x}_i$, and $\boldsymbol{\Sigma}_c = \frac{1}{N_c}\sum_i \gamma_{ic}(\mathbf{x}_i - \boldsymbol{\mu}_c)(\mathbf{x}_i - \boldsymbol{\mu}_c)^\top + \epsilon_{\mathrm{reg}}\mathbf{I}_d$ ($N_c = \sum_i \gamma_{ic}$, selecting $k$ via BIC).
 - **DBSCAN & HDBSCAN:** Chains **core points** ($|N_\varepsilon(\mathbf{x})| \ge \text{MinPts}$) via density reachability into arbitrary non-convex shapes while assigning isolated outliers explicit noise label `-1` without requiring $k$. **HDBSCAN** eliminates the brittle global radius $\varepsilon$ by building a mutual-reachability Minimum Spanning Tree and extracting clusters with maximal stability across all density thresholds.
-- **PCA via Thin SVD vs. t-SNE / UMAP:** On centered $\mathbf{X}_c \in \mathbb{R}^{n \times d}$, maximizing projected variance $\max_{\mathbf{V}_k^\top \mathbf{V}_k = \mathbf{I}_k} \mathrm{Tr}(\mathbf{V}_k^\top \hat{\mathbf{\Sigma}}\mathbf{V}_k)$ is mathematically identical (by $\mathrm{Tr}(\mathbf{X}_c^\top\mathbf{X}_c) = \|\mathbf{X}_c \mathbf{V}_k\|_F^2 + \|\mathbf{X}_c - \mathbf{X}_c\mathbf{V}_k\mathbf{V}_k^\top\|_F^2$) to **minimizing Frobenius reconstruction error**, solved directly by the top-$k$ right singular vectors of $\mathbf{X}_c = \mathbf{U}\mathbf{\Sigma}\mathbf{V}^\top$. For 2D human visualization, **t-SNE** matches high-$d$ Gaussian conditionals to heavy-tailed Student-$t_1$ 2D affinities $(1 + \|\mathbf{y}_i - \mathbf{y}_j\|_2^2)^{-1}$ to overcome volume crowding, while **UMAP** optimizes fuzzy topological cross-entropy much faster with out-of-sample `.transform()` support—but **never run downstream clustering on 2D t-SNE embeddings**, which distort global topology and hallucinate clumps at small perplexity!
+- **PCA via Thin SVD vs. t-SNE / UMAP:** On centered $\mathbf{X}_c \in \mathbb{R}^{n \times d}$, maximizing projected variance $\max_{\mathbf{V}_k^\top \mathbf{V}_k = \mathbf{I}_k} \mathrm{Tr}(\mathbf{V}_k^\top \hat{\boldsymbol{\Sigma}}\mathbf{V}_k)$ is mathematically identical (by $\mathrm{Tr}(\mathbf{X}_c^\top\mathbf{X}_c) = \|\mathbf{X}_c \mathbf{V}_k\|_F^2 + \|\mathbf{X}_c - \mathbf{X}_c\mathbf{V}_k\mathbf{V}_k^\top\|_F^2$) to **minimizing Frobenius reconstruction error**, solved directly by the top-$k$ right singular vectors of $\mathbf{X}_c = \mathbf{U}\boldsymbol{\Sigma}\mathbf{V}^\top$. For 2D human visualization, **t-SNE** matches high-$d$ Gaussian conditionals to heavy-tailed Student-$t_1$ 2D affinities $(1 + \|\mathbf{y}_i - \mathbf{y}_j\|_2^2)^{-1}$ to overcome volume crowding, while **UMAP** optimizes fuzzy topological cross-entropy much faster with out-of-sample `.transform()` support—but **never run downstream clustering on 2D t-SNE embeddings**, which distort global topology and hallucinate clumps at small perplexity!
 
 ```mermaid
 flowchart TD
@@ -88,8 +105,8 @@ flowchart TD
     B -->|"Dimensionality Reduction"| C{"Downstream Consumer?"}
     C -->|"ML Feature Pipeline / Denoising / Decorrelation"| D["Standardize -> Thin SVD-PCA (Keep 90-99% Variance)"]
     C -->|"2D Human Visual Inspection Only"| E["PCA to 50-D -> UMAP or t-SNE (Sweep n_neighbors / perplexity)"]
-    B -->|"Cluster Partitioning"| F{"Known k & Isotropic Convex Clusters?"}
-    F -->|"Yes, Large Scale"| G["Standardize / Whiten -> K-Means++ (Silhouette & Stability Check)"]
+    B -->|"Cluster Partitioning"| F{"Known k & Convex / Elliptical Clusters?"}
+    F -->|"Yes: Hard Spherical vs. Soft Elliptical"| G["Standardize -> K-Means++ (Spherical) or GMM via EM (Elliptical + BIC)"]
     F -->|"No: Unknown k, Noise Outliers, Non-Convex Shapes"| H["PCA to d <= 30 -> HDBSCAN (or DBSCAN if Uniform Density)"]
 ```
 
@@ -115,13 +132,13 @@ where $H_m = \sum_{i=1}^m \frac{1}{i} \approx \ln m + 0.5772$ is the $m$-th harm
 
 ### Collaborative Filtering Matrix Factorization
 
-Given sparse user-item ratings $\{r_{ui} : (u, i) \in \Omega\}$, latent factor models learn user/item biases and rank-$k$ embeddings $\mathbf{p}_u, \mathbf{q}_i \in \mathbb{R}^k$ strictly over observed pairs $\Omega$:
+Given sparse user-item ratings $\{r_{ui} : (u, i) \in \Omega\}$, latent factor models learn user/item biases $(b_u, b_i)$ and rank-$k$ embeddings $\mathbf{u}_u, \mathbf{v}_i \in \mathbb{R}^k$ strictly over observed pairs $\Omega$:
 
 $$
-\min_{\mathbf{P}, \mathbf{Q}, \mathbf{b}} \sum_{(u,i) \in \Omega} \big(r_{ui} - \mu - b_u - b_i - \mathbf{p}_u^\top \mathbf{q}_i\big)^2 + \lambda \sum_u \big(\|\mathbf{p}_u\|_2^2 + b_u^2\big) + \lambda \sum_i \big(\|\mathbf{q}_i\|_2^2 + b_i^2\big)
+\min_{\mathbf{U}, \mathbf{V}, \mathbf{b}} \sum_{(u,i) \in \Omega} \big(r_{ui} - \mu - b_u - b_i - \mathbf{u}_u^\top \mathbf{v}_i\big)^2 + \lambda \sum_u \big(\|\mathbf{u}_u\|_2^2 + b_u^2\big) + \lambda \sum_i \big(\|\mathbf{v}_i\|_2^2 + b_i^2\big)
 $$
 
-Never fill unobserved entries with `0` and run dense SVD; optimize over $\Omega$ via SGD or parallel **Alternating Least Squares (ALS)** (fixing $\mathbf{Q}$ makes solving for every $\mathbf{p}_u$ an embarrassingly parallel $k \times k$ Ridge regression, extending seamlessly to Hu-Koren-Volinsky confidence-weighted implicit feedback).
+Never fill unobserved entries with `0` and run dense SVD; optimize over $\Omega$ via SGD or parallel **Alternating Least Squares (ALS)** (fixing $(\mathbf{V}, \mathbf{b}_{\mathrm{item}})$ makes solving for every $(b_u, \mathbf{u}_u)$ an embarrassingly parallel $(k+1) \times (k+1)$ Ridge regression, extending seamlessly to Hu-Koren-Volinsky confidence-weighted implicit feedback).
 
 ---
 
@@ -190,33 +207,51 @@ def als_matrix_factorization(
     n_users: int,
     n_items: int,
     rank: int = 8,
-    reg_lambda: float = 0.1,
-    n_epochs: int = 10,
+    reg_lambda: float = 0.5,
+    n_epochs: int = 15,
+    val_user_ids: np.ndarray | None = None,
+    val_item_ids: np.ndarray | None = None,
+    val_ratings: np.ndarray | None = None,
     seed: int = 42,
-) -> tuple[np.ndarray, np.ndarray, float]:
-    """Alternating Least Squares (ALS) collaborative filtering strictly over observed pairs Omega."""
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, float, float]:
+    """Biased ALS collaborative filtering (mu + b_u + b_i + u_u^T v_i) over deduplicated pairs Omega."""
     rng = np.random.default_rng(seed)
-    mu = float(np.mean(ratings))
-    centered = ratings - mu
-    P = 0.1 * rng.standard_normal((n_users, rank))
-    Q = 0.1 * rng.standard_normal((n_items, rank))
-    eye_k = reg_lambda * np.eye(rank)
+    # Deduplicate (user_id, item_id) pairs so Omega is a strict observed set
+    pairs, inv = np.unique(np.column_stack([user_ids, item_ids]), axis=0, return_inverse=True)
+    u_obs, i_obs = pairs[:, 0], pairs[:, 1]
+    r_obs = np.bincount(inv, weights=ratings) / np.bincount(inv)
+
+    mu = float(np.mean(r_obs))
+    b_u = np.zeros(n_users, dtype=np.float64)
+    b_i = np.zeros(n_items, dtype=np.float64)
+    U = 0.1 * rng.standard_normal((n_users, rank))
+    V = 0.1 * rng.standard_normal((n_items, rank))
+    eye_kp1 = reg_lambda * np.eye(rank + 1)
 
     for _ in range(n_epochs):
         for u in range(n_users):
-            mask = user_ids == u
+            mask = u_obs == u
             if np.any(mask):
-                Qu = Q[item_ids[mask]]
-                P[u] = np.linalg.solve(Qu.T @ Qu + eye_k, Qu.T @ centered[mask])
+                V_aug = np.column_stack([np.ones(int(np.sum(mask))), V[i_obs[mask]]])
+                rhs = r_obs[mask] - mu - b_i[i_obs[mask]]
+                sol = np.linalg.solve(V_aug.T @ V_aug + eye_kp1, V_aug.T @ rhs)
+                b_u[u], U[u] = float(sol[0]), sol[1:]
         for i in range(n_items):
-            mask = item_ids == i
+            mask = i_obs == i
             if np.any(mask):
-                Pi = P[user_ids[mask]]
-                Q[i] = np.linalg.solve(Pi.T @ Pi + eye_k, Pi.T @ centered[mask])
+                U_aug = np.column_stack([np.ones(int(np.sum(mask))), U[u_obs[mask]]])
+                rhs = r_obs[mask] - mu - b_u[u_obs[mask]]
+                sol = np.linalg.solve(U_aug.T @ U_aug + eye_kp1, U_aug.T @ rhs)
+                b_i[i], V[i] = float(sol[0]), sol[1:]
 
-    preds = mu + np.sum(P[user_ids] * Q[item_ids], axis=1)
-    rmse = float(np.sqrt(np.mean((ratings - preds) ** 2)))
-    return P, Q, rmse
+    train_preds = mu + b_u[u_obs] + b_i[i_obs] + np.sum(U[u_obs] * V[i_obs], axis=1)
+    train_rmse = float(np.sqrt(np.mean((r_obs - train_preds) ** 2)))
+    if val_user_ids is not None and val_item_ids is not None and val_ratings is not None:
+        val_preds = mu + b_u[val_user_ids] + b_i[val_item_ids] + np.sum(U[val_user_ids] * V[val_item_ids], axis=1)
+        val_rmse = float(np.sqrt(np.mean((val_ratings - val_preds) ** 2)))
+    else:
+        val_rmse = train_rmse
+    return U, V, b_u, b_i, train_rmse, val_rmse
 
 
 if __name__ == "__main__":
@@ -225,19 +260,30 @@ if __name__ == "__main__":
     z2, vk, evr = svd_pca(blobs, k=2)
     _, km_labels, _ = kmeans_plusplus(z2, k=2)
     log_p = multinomial_nb_log_proba(rng.poisson(2, (60, 10)), np.repeat([0, 1], 30), rng.poisson(2, (8, 10)))
-    u_idx, i_idx = rng.integers(0, 12, 90), rng.integers(0, 10, 90)
-    _, _, als_rmse = als_matrix_factorization(u_idx, i_idx, rng.uniform(1.0, 5.0, 90), 12, 10, rank=4)
+
+    # Deduplicated low-rank + bias synthetic rating matrix with disjoint 80/20 train/val check
+    n_u, n_it, r_true = 36, 30, 2
+    U_gt, V_gt = rng.normal(0.0, 0.6, (n_u, r_true)), rng.normal(0.0, 0.6, (n_it, r_true))
+    bu_gt, bi_gt = rng.normal(0.0, 0.4, n_u), rng.normal(0.0, 0.4, n_it)
+    all_u, all_i = np.meshgrid(np.arange(n_u), np.arange(n_it), indexing="ij")
+    perm = rng.permutation(n_u * n_it)[:500]
+    u_uniq, i_uniq = all_u.ravel()[perm], all_i.ravel()[perm]
+    r_uniq = 3.2 + bu_gt[u_uniq] + bi_gt[i_uniq] + np.sum(U_gt[u_uniq] * V_gt[i_uniq], axis=1) + rng.normal(0.0, 0.1, 500)
+    _, _, _, _, tr_rmse, va_rmse = als_matrix_factorization(
+        u_uniq[:400], i_uniq[:400], r_uniq[:400], n_u, n_it, rank=2, reg_lambda=0.5,
+        val_user_ids=u_uniq[400:], val_item_ids=i_uniq[400:], val_ratings=r_uniq[400:],
+    )
     assert evr[0] > 0.85 and len(np.unique(km_labels)) == 2 and np.allclose(np.sum(np.exp(log_p), axis=1), 1.0)
-    assert als_rmse < 1.5
+    assert tr_rmse < 0.20 and va_rmse < 0.30
 ```
 
 ---
 
 ## 6. Production Failure Modes in Geometric & Unsupervised Systems
 
-- **Unscaled Coordinates Destroying Euclidean & Kernel Geometry:** If `annual_spend` spans $[0, 10^5]$ and `login_rate` spans $[0, 1]$, `annual_spend` accounts for $>99.9999\%$ of $\|\mathbf{x} - \mathbf{z}\|_2^2$ and $\mathrm{Tr}(\hat{\mathbf{\Sigma}})$, reducing KNN, RBF-SVM, K-Means, and PCA1 to 1D spend bucketers. Always fit robust or z-score scaling inside the training split first.
-- **RBF-SVM Cubic Training Wall & Linear Support-Vector Latency:** Exact kernel SVMs require $O(n^2)$ Gram evaluations and up to $O(n^3)$ QP time while retaining $n_{\mathrm{SV}} = \Theta(n)$ support vectors on noisy classes ($O(n_{\mathrm{SV}} d)$ serving cost per query!). Above $n \approx 30{,}000$, approximate the RBF kernel in $O(nD)$ via **Random Fourier Features** ($\mathbf{z}(\mathbf{x}) = \sqrt{2/D}\cos(\mathbf{W}\mathbf{x} + \mathbf{b})$, $\mathbf{W}_{ij} \sim \mathcal{N}(0, 2\gamma)$) + Linear SVM, or use GBDTs.
-- **Cold-Start Collapse in Pure Matrix Factorization:** Collaborative filtering embeddings $\mathbf{p}_u, \mathbf{q}_i$ have zero gradient signal for brand-new users or newly cataloged items ($(u, \cdot) \notin \Omega$), reverting purely to global bias $\mu$. Pair collaborative factors with content/metadata side features (hybrid two-tower or factorization machines) plus bandit exploration for cold-start traffic.
+- **Unscaled Coordinates Destroying Euclidean & Kernel Geometry:** If `annual_spend` spans $[0, 10^5]$ and `login_rate` spans $[0, 1]$, `annual_spend` accounts for $>99.9999\%$ of $\|\mathbf{x} - \mathbf{z}\|_2^2$ and $\mathrm{Tr}(\hat{\boldsymbol{\Sigma}})$, reducing KNN, RBF-SVM, K-Means, and PCA1 to 1D spend bucketers. Always fit robust or z-score scaling inside the training split first.
+- **RBF-SVM Cubic Training Wall & Linear Support-Vector Latency:** Exact kernel SVMs require $O(n^2)$ Gram evaluations and up to $O(n^3)$ QP time while retaining $n_{\mathrm{SV}} = \Theta(n)$ support vectors on noisy classes ($O(n_{\mathrm{SV}} d)$ serving cost per query!). Above $n \approx 30{,}000$, approximate the shift-invariant RBF kernel in $O(nD)$ via **Random Fourier Features** (Rahimi & Recht, 2007): $\mathbf{z}(\mathbf{x}) = \sqrt{2/D}\cos(\mathbf{W}\mathbf{x} + \mathbf{b})$ with $\mathbf{W}_{ij} \sim \mathcal{N}(0, 2\gamma)$ and random phase $\mathbf{b} \sim \mathcal{U}(0, 2\pi)^D$ (so $\mathbb{E}[\mathbf{z}(\mathbf{x})^\top\mathbf{z}(\mathbf{x}')] = \exp(-\gamma\|\mathbf{x}-\mathbf{x}'\|_2^2)$) paired with a primal Linear SVM, or use GBDTs.
+- **Cold-Start Collapse in Pure Matrix Factorization:** Collaborative filtering embeddings $\mathbf{u}_u, \mathbf{v}_i$ and biases $b_u, b_i$ receive zero gradient signal for brand-new users or newly cataloged items ($(u, \cdot) \notin \Omega$), reverting purely to global mean $\mu$. Pair collaborative factors with content/metadata side features (hybrid two-tower or factorization machines) plus bandit exploration for cold-start traffic.
 
 ---
 

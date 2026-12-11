@@ -66,13 +66,13 @@ For $K = 3, C_{\mathrm{out}} \gg 9$, compute drops by **$\sim 9\times$**; for $K
 ### Vanilla RNN BPTT Decay, LSTM Cell Highways & GRU
 
 A vanilla RNN updates $\mathbf{h}_t = \tanh(\mathbf{W}_{hh}\mathbf{h}_{t-1} + \mathbf{W}_{xh}\mathbf{x}_t + \mathbf{b})$.
-Under **Backpropagation Through Time (BPTT)** across $T - \tau$ steps, the temporal sensitivity chains $T - \tau$ recurrent Jacobians:
+Under **Backpropagation Through Time (BPTT)** across $T - \tau$ steps, the temporal sensitivity chains $T - \tau$ non-commutative recurrent Jacobians in strictly descending temporal order (with column-gradient VJP $\left(\frac{\partial \mathbf{h}_T}{\partial \mathbf{h}_\tau}\right)^\top \nabla_{\mathbf{h}_T}\mathcal{L} = \mathbf{J}_{\tau+1}^\top \mathbf{J}_{\tau+2}^\top \cdots \mathbf{J}_T^\top \nabla_{\mathbf{h}_T}\mathcal{L}$):
 
 $$
-\frac{\partial \mathbf{h}_T}{\partial \mathbf{h}_\tau} = \prod_{k=\tau+1}^{T} \mathrm{diag}\!\left(\mathbf{1} - \mathbf{h}_k \odot \mathbf{h}_k\right)\mathbf{W}_{hh}
+\frac{\partial \mathbf{h}_T}{\partial \mathbf{h}_\tau} = \mathbf{J}_T \mathbf{J}_{T-1} \cdots \mathbf{J}_{\tau+1}, \qquad \mathbf{J}_k = \mathrm{diag}\!\left(\mathbf{1} - \mathbf{h}_k \odot \mathbf{h}_k\right)\mathbf{W}_{hh}
 $$
 
-Whenever $\sigma_{\max}(\mathbf{W}_{hh}) < 1$, temporal credit assignment vanishes exponentially over $20\text{--}50$ steps; whenever $\sigma_{\max}(\mathbf{W}_{hh}) > 1$, gradients explode.
+Because $\|\mathrm{diag}(\mathbf{1} - \mathbf{h}_k \odot \mathbf{h}_k)\|_2 \le 1$, submultiplicativity yields $\left\|\frac{\partial \mathbf{h}_T}{\partial \mathbf{h}_\tau}\right\|_2 \le \left(\sigma_{\max}(\mathbf{W}_{hh})\right)^{T-\tau}$: hence $\sigma_{\max}(\mathbf{W}_{hh}) < 1$ is *sufficient* to force **exponential gradient vanishing** over $20\text{--}50$ steps, whereas $\sigma_{\max}(\mathbf{W}_{hh}) > 1$ is a *necessary* (though not sufficient) condition for **gradient explosion** along unsaturated trajectories ($\mathbf{h}_k \approx \mathbf{0}$) aligned with the expanding singular directions of $\mathbf{W}_{hh}$.
 
 **LSTM (Long Short-Term Memory)** introduces an explicit **additive cell state highway** $\mathbf{c}_t$ controlled by sigmoidal forget ($\mathbf{f}_t$), input ($\mathbf{i}_t$), and output ($\mathbf{o}_t$) gates over $\mathbf{u}_t = [\mathbf{h}_{t-1}; \mathbf{x}_t]$:
 
@@ -88,18 +88,23 @@ Because $\frac{\partial \mathbf{c}_t}{\partial \mathbf{c}_{t-1}} = \mathrm{diag}
 **GRU** merges $\mathbf{c}_t$ and $\mathbf{h}_t$ using reset gate $\mathbf{r}_t$ and coupled interpolation gate $\mathbf{z}_t$: $\mathbf{h}_t = (1 - \mathbf{z}_t) \odot \mathbf{h}_{t-1} + \mathbf{z}_t \odot \tilde{\mathbf{h}}_t$.
 However, because $\mathbf{f}_t, \mathbf{z}_t, \tilde{\mathbf{c}}_t$ depend nonlinearly on $\mathbf{h}_{t-1}$, training requires $O(L)$ sequential kernel launches that underutilize modern GPUs.
 
-### Structured & Selective State-Space Models (`S4` / `Mamba`)
+### Structured, Selective & Dual State-Space Models (`S4` / `Mamba` / `Mamba-2`)
 
-**State-Space Models (SSMs)** remove the nonlinear transition on $\mathbf{h}_{t-1}$, discretizing continuous linear dynamics $\dot{\mathbf{h}}(t) = \mathbf{A}\mathbf{h}(t) + \mathbf{B}x(t),\, y(t) = \mathbf{C}\mathbf{h}(t)$ with zero-order hold step size $\Delta$ ($\bar{\mathbf{A}} = \exp(\Delta \mathbf{A})$):
+**State-Space Models (SSMs)** remove the nonlinear transition on $\mathbf{h}_{t-1} \in \mathbb{R}^{d_{\mathrm{state}}}$, discretizing continuous linear dynamics $\dot{\mathbf{h}}(t) = \mathbf{A}\mathbf{h}(t) + \mathbf{B}_t x(t),\, y(t) = \mathbf{C}_t^\top \mathbf{h}(t)$ under **Zero-Order Hold (ZOH)** with step size $\Delta_t > 0$:
 
 $$
-\mathbf{h}_t = \bar{\mathbf{A}}_t \mathbf{h}_{t-1} + \bar{\mathbf{B}}_t x_t, \qquad y_t = \mathbf{C}_t \mathbf{h}_t
+\bar{\mathbf{A}}_t = \exp(\Delta_t \mathbf{A}), \qquad \bar{\mathbf{B}}_t = (\Delta_t \mathbf{A})^{-1}\!\left(\exp(\Delta_t \mathbf{A}) - \mathbf{I}\right)\Delta_t \mathbf{B}_t \approx \Delta_t \mathbf{B}_t
+$$
+
+$$
+\mathbf{h}_t = \bar{\mathbf{A}}_t \mathbf{h}_{t-1} + \bar{\mathbf{B}}_t x_t, \qquad y_t = \mathbf{C}_t^\top \mathbf{h}_t
 $$
 
 * **S4 (Linear Time-Invariant SSM)**: Fixes $(\Delta, \mathbf{A}, \mathbf{B}, \mathbf{C})$ across time (with HiPPO structured state matrix $\mathbf{A}$ for orthogonal polynomial history projection), enabling **$O(L \log L)$ parallel FFT convolution** during training and **$O(1)$ per-step recurrence** at inference—but constant transitions cannot perform content-dependent token selection or reset memory on boundaries.
-* **Mamba (Selective SSM)**: Makes $\Delta_t = \mathrm{softplus}(\mathbf{W}_\Delta \mathbf{x}_t)$, $\mathbf{B}_t = \mathbf{W}_B \mathbf{x}_t$, and $\mathbf{C}_t = \mathbf{W}_C \mathbf{x}_t$ input-dependent functions of token $\mathbf{x}_t$ over diagonal $\mathbf{A}$.
+* **Mamba (Selective SSM)**: Makes $\Delta_t = \mathrm{softplus}(\mathbf{W}_\Delta \mathbf{x}_t)$, $\mathbf{B}_t = \mathbf{W}_B \mathbf{x}_t$, and $\mathbf{C}_t = \mathbf{W}_C \mathbf{x}_t$ input-dependent functions of token $\mathbf{x}_t$ over diagonal $\mathbf{A}$ (using the first-order Euler input approximation $\bar{\mathbf{B}}_t \approx \Delta_t \mathbf{B}_t$).
   Large $\Delta_t$ writes current input $\mathbf{x}_t$ while decaying stale history; $\Delta_t \to 0$ yields $\bar{\mathbf{A}}_t \to \mathbf{I}$, preserving long-term memory unchanged.
-  Although input dependence breaks FFT convolution, first-order linear composition $(a_2, b_2) \circ (a_1, b_1) = (a_2 a_1, a_2 b_1 + b_2)$ is strictly **associative**, enabling a fused SRAM **parallel prefix scan** in **$O(L)$ total FLOPs** and $O(\log L)$ parallel depth with constant $O(1)$ inference memory.
+  Although input dependence breaks FFT convolution, first-order linear composition $(a_2, b_2) \circ (a_1, b_1) = (a_2 a_1, a_2 b_1 + b_2)$ is strictly **associative**, enabling a fused SRAM **parallel prefix scan** in **$O(L d_{\mathrm{state}} d)$ total FLOPs** and $O(\log L)$ parallel depth with constant $O(d_{\mathrm{state}} d)$ inference memory.
+* **Mamba-2 & State-Space Duality (SSD)**: Restricting the diagonal transition to a scalar-times-identity decay $\bar{\mathbf{A}}_t = a_t \mathbf{I}_{d_{\mathrm{state}}}$ ($a_t \in (0, 1)$) establishes an exact algebraic **State-Space Duality** between selective SSM recurrence and causal masked linear attention $\mathbf{y} = (\mathbf{L} \odot (\mathbf{C}\mathbf{B}^\top))\mathbf{x}$, where $L_{t,s} = \prod_{k=s+1}^{t} a_k$ ($t \ge s$) forms a **1-semiseparable** lower-triangular matrix. Partitioning sequence length $L$ into blocks of length $Q$ reduces SSD to intra-chunk `BF16` **Tensor Core matrix multiplications** coupled with lightweight inter-chunk state passing—running $2\times\text{--}8\times$ faster than `Mamba-1`'s register scan while scaling state capacity to $d_{\mathrm{state}} = 64\text{--}128$.
 
 ---
 
@@ -115,6 +120,9 @@ $$
 Minimizing $\mathcal{L}_{\mathrm{InfoNCE}}$ maximizes a variational lower bound on mutual information $I(\mathbf{z}; \mathbf{z}^+) \ge \log B - \mathcal{L}_{\mathrm{InfoNCE}}$, jointly optimizing **positive alignment** and **hyperspherical uniformity** ($\tau \in [0.01, 0.07]$ concentrates gradient weight on hard negatives):
 * **SimCLR**: Generates positive image views via stochastic augmentations (crop + color distortion) through a shared backbone + nonlinear MLP projection head at large global batch sizes ($B \ge 4096$).
 * **CLIP**: Aligns separate image and text Transformers $(f_{\mathrm{img}}, f_{\mathrm{txt}})$ via symmetric image-to-text and text-to-image InfoNCE over $400\text{M}+$ web image-caption pairs, unlocking zero-shot visual classification and VLM vision encoders.
+* **SigLIP (Pairwise Sigmoid Contrastive Loss)**: Replaces `CLIP`'s batch-coupled softmax normalization with independent pairwise binary logistic classification over every pair $(i, k)$ ($y_{ik} = +1$ if $i = k$, else $-1$): $\mathcal{L}_{\mathrm{SigLIP}} = -\frac{1}{B}\sum_{i=1}^B \sum_{k=1}^B \log \sigma\!\left(y_{ik}(t\,\mathbf{z}_i^{\mathrm{img}\top}\mathbf{z}_k^{\mathrm{txt}} + b)\right)$ with learnable temperature $t > 0$ and negative bias initialization $b \approx -10$. Decoupling pairs eliminates the global cross-node `all_gather` softmax denominator bottleneck, improving accuracy at moderate batch sizes ($4\text{k}\text{--}32\text{k}$) and powering modern VLM vision backbones (`PaliGemma`, `SigLIP-2`).
+* **Masked Autoencoders (`MAE`)**: Masks a high fraction ($75\%$) of spatial image patches, processes *only* the $25\%$ unmasked visible tokens through a deep ViT encoder ($3\times\text{--}4\times$ wall-clock pretraining speedup), and reconstructs normalized masked pixel patches with a shallow decoder—excelling on dense downstream fine-tuning (detection and segmentation).
+* **`DINOv2` & `I-JEPA` (Latent Self-Distillation Without Pixel Reconstruction)**: Eliminate pixel-level decoding entirely by predicting missing or augmented target representations directly in **abstract latent space** against an Exponential Moving Average (`EMA`) momentum teacher encoder. `DINOv2` pairs global multi-crop self-distillation with patch-level `iBOT` latent masking and Sinkhorn-Knopp centering (preventing collapse without negative samples), while `I-JEPA` predicts masked target-block embeddings from spatial context blocks—producing state-of-the-art frozen dense geometric features.
 
 ---
 
@@ -170,6 +178,10 @@ yielding low-variance pathwise gradients directly into $\boldsymbol{\mu}_\phi$ a
 Vanilla GANs solve $\min_G \max_D \mathbb{E}_{p_{\mathrm{data}}}[\log D(\mathbf{x})] + \mathbb{E}_{p(\mathbf{z})}[\log(1 - D(G(\mathbf{z})))]$, which minimizes Jensen-Shannon divergence $D_{\mathrm{JS}}(p_{\mathrm{data}} \| p_G)$ under an optimal discriminator.
 Because real and generated images occupy thin low-dimensional manifolds with disjoint support, $D^*$ separates them perfectly ($D(\mathbf{x}) \to 1, D(G(\mathbf{z})) \to 0$), causing $D_{\mathrm{JS}}$ to saturate to $\log 2$ with **zero generator gradient** and **mode collapse**.
 **WGAN-GP** optimizes the Kantorovich-Rubinstein dual of the **Wasserstein-1 distance** $W_1(p_{\mathrm{data}}, p_G) = \sup_{\|f_\psi\|_L \le 1} \mathbb{E}_{p_{\mathrm{data}}}[f_\psi(\mathbf{x})] - \mathbb{E}_{p(\mathbf{z})}[f_\psi(G_\theta(\mathbf{z}))]$, enforcing $1$-Lipschitzness via a gradient penalty $\lambda \mathbb{E}_{\hat{\mathbf{x}}}[(\|\nabla_{\hat{\mathbf{x}}} f_\psi(\hat{\mathbf{x}})\|_2 - 1)^2]$ on random interpolants $\hat{\mathbf{x}} = \alpha\mathbf{x} + (1-\alpha)G_\theta(\mathbf{z})$ to supply smooth gradients everywhere.
+
+### Bridge to Modern Generative Frontiers: Hierarchical Markov VAEs, Diffusion & Flow Matching
+
+Single-step VAEs trade off sample sharpness against tractable Gaussian posteriors, whereas `WGAN-GP` requires delicate adversarial saddle-point balancing at web scale. Extending a single-layer Gaussian VAE into a **$T$-step hierarchical Markov chain** of fixed Gaussian forward noising transitions $q(\mathbf{x}_t \mid \mathbf{x}_{t-1}) = \mathcal{N}(\sqrt{1 - \beta_t}\,\mathbf{x}_{t-1}, \beta_t \mathbf{I})$ (mapping data $\mathbf{x}_0$ smoothly to isotropic noise $\mathbf{x}_T \sim \mathcal{N}(\mathbf{0}, \mathbf{I})$) paired with learned reverse Gaussian denoising conditionals $p_\theta(\mathbf{x}_{t-1} \mid \mathbf{x}_t)$ decomposes the multi-step variational ELBO directly into step-wise score/noise matching—yielding **Denoising Diffusion Probabilistic Models (`DDPM`)** and, in the continuous-time deterministic ODE transport limit $T \to \infty$, **Continuous Flow Matching** (developed from first principles in [Chapter 6.1](../06-genai-production-and-frontiers/01-diffusion-flow-matching-and-video-generation.md)).
 
 ---
 
@@ -241,4 +253,4 @@ class ReparameterizedVAE(nn.Module):
 
 ---
 
-**Navigation**: Previous: [3.2 Normalization, Regularization & Stability](./02-normalization-regularization-and-training-stability.md) | Part Index: [Deep Learning](../03-deep-learning/README.md) | Next: [Part IV — Transformers & LLMs](../04-transformers-and-llms/README.md)
+**Navigation**: Previous: [3.2 Normalization, Regularization & Stability](./02-normalization-regularization-and-training-stability.md) | Part Index: [Deep Learning](../03-deep-learning/README.md) | Next: [3.4 Graph Neural Networks & Geometric Deep Learning](./04-graph-neural-networks-and-geometric-dl.md)

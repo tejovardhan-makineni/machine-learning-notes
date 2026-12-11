@@ -1,4 +1,4 @@
-# Agent Evaluation Harnesses, Guardrails & Security
+# Chapter 5.3: Agent Evaluation Harnesses, Guardrails & Security
 
 Deploying a tool-using autonomous agent without statistical trajectory evaluation and privilege-separated sandboxing is operationally equivalent to executing untrusted, dynamically synthesized scripts against production databases with ambient credentials.
 Because agent runs are **stochastic**, **multi-turn**, **state-mutating**, and exposed to **untrusted external content**,
@@ -23,21 +23,40 @@ Sound evaluation stacks three rigorous layers:
      and assert the **terminal environment diff** (`db_after - db_before == expected_mutation` and test exit code `0`).
    - **Efficiency & Hygiene Budgets**:
      Enforce hard upper bounds on turns, total tokens, schema retry errors, and zero unauthorized side-effect calls alongside outcome correctness.
-3. **Layer 3 — Stochastic Reliability Metrics (`pass@k` vs. `pass^k`)**:
-   Given $n$ independent stochastic trials on a benchmark task yielding $c$ successful outcomes ($1 \le k \le n$),
-   two complementary estimators govern engineering decisions:
+3. **Layer 3 — Stochastic Reliability Metrics (`pass@k` vs. Unbiased `pass^k`)**:
+   Suppose a task has unknown true single-trial success rate $p \in [0, 1]$, so true $k$-trial consistency is $p^k$.
+   Given $n$ independent stochastic trials yielding $c \sim \mathrm{Binomial}(n, p)$ successes ($1 \le k \le n$), the naive plug-in estimator $(c / n)^k$ is **strictly upward-biased** by **Jensen's inequality** ($\mathbb{E}[(c/n)^k] > (\mathbb{E}[c/n])^k = p^k$ for convex $u \mapsto u^k, k \ge 2$; e.g., at $p = 0.5, n = k = 5$, $\mathbb{E}[(c/5)^5] = \mathbf{11.0\%}$ vs. true $p^5 = \mathbf{3.125\%}$!).
+   Production harnesses therefore pair Codex's unbiased combinatorial **`pass@k`** estimator with $\tau$-bench's exact **minimum-variance unbiased hypergeometric `pass^k` estimator** ($\mathbb{E}[\widehat{\mathrm{pass}^k}] = p^k$ identically):
 
 $$
-\mathrm{pass}@k = 1 - \frac{\binom{n - c}{k}}{\binom{n}{k}}, \qquad \mathrm{pass}^k = \left(\frac{c}{n}\right)^k \;\approx\; \frac{\binom{c}{k}}{\binom{n}{k}}
+\widehat{\mathrm{pass}@k} = 1 - \frac{\binom{n - c}{k}}{\binom{n}{k}}, \qquad \widehat{\mathrm{pass}^k} = \frac{\binom{c}{k}}{\binom{n}{k}} = \prod_{i=0}^{k-1} \frac{c - i}{n - i} \quad (\text{equal to } 0 \text{ when } c < k)
 $$
 
-| Metric | Mathematical Question | Operational Domain | Value at $75\%$ Single-Run Rate ($c/n = 0.75, k = 5$) |
+| Metric | Mathematical Question | Operational Domain | Population Value at $p = 0.75, k = 5$ (Unbiased Estimate at $c = 15, n = 20$) |
 | :--- | :--- | :--- | :--- |
-| **`pass@k`** | Does **at least $1$** of $k$ attempts succeed? | Offline code discovery, test-filtered best-of-$k$ synthesis | $1 - 0.25^5 \approx \mathbf{99.9\%}$ (optimistic search ceiling) |
-| **`pass^k`** ("pass-to-the-$k$") | Do **ALL $k$** independent trials succeed? | Customer-facing support, SRE automation, enterprise workflows | $0.75^5 \approx \mathbf{23.7\%}$ (true production consistency!) |
+| **`pass@k`** | Does **at least $1$** of $k$ attempts succeed? | Offline code discovery, test-filtered best-of-$k$ synthesis | $1 - 0.25^5 \approx \mathbf{99.9\%}$ ($\widehat{\mathrm{pass}@5} = \mathbf{99.99\%}$, search ceiling) |
+| **`pass^k`** ("pass-to-the-$k$") | Do **ALL $k$** independent trials succeed? | Customer-facing support, SRE automation, enterprise workflows | $0.75^5 \approx \mathbf{23.7\%}$ ($\widehat{\mathrm{pass}^5} = \binom{15}{5}/\binom{20}{5} \approx \mathbf{19.4\%}$, consistency!) |
 
 > **Release Gating Rule:** Use `pass@k` *only* when an automated runtime verifier filters $k$ parallel rollouts before surfacing a result.
-> Customer-facing agents have no human-free retry button—gate production deployments on **`pass^k`** (e.g., $\mathrm{pass}^5 \ge 0.85$, which demands base single-run reliability $p \ge 0.968$).
+> Customer-facing agents have no human-free retry button—sample $n \ge 2k$ trials and gate releases on unbiased **`pass^k`** (e.g., $\widehat{\mathrm{pass}^5} \ge 0.85$, requiring base single-run reliability $p \ge 0.968$).
+
+### 1.5 Late-2026 Frontier & Agentic Benchmark Literacy + Contamination Forensics
+
+Saturated static multiple-choice suites (legacy GSM8K, MMLU, HumanEval) fail to predict real-world agent reliability due to web-crawl pretraining leakage and single-turn framing.
+Modern model selection separates **contamination-resistant capability suites** from **stateful multi-turn environment and adversarial security benchmarks**:
+
+| Benchmark Suite | Domain & Environment Grounding | Core Metric & Harness Regime | Key Methodological Advantage / Contamination Caveat |
+| :--- | :--- | :--- | :--- |
+| **`SWE-bench Verified` vs. `SWE-bench Pro`** | Multi-file GitHub bug fixes vs. private/held-out commercial multi-repo engineering | Containerized test-patch `% Resolved` | `Verified` suffers pretraining commit exposure & brittle test hints; **`SWE-bench Pro`** isolates unseen private/post-cutoff repositories |
+| **`LiveCodeBench` & `Terminal-Bench`** | Rolling post-cutoff competitive algorithms & live Linux CLI / Docker systems tasks | Time-windowed `pass@1` & container state exit diff | Strict release-date temporal filtering (`LiveCodeBench`) + real shell/network/compiler state mutation (`Terminal-Bench`) |
+| **`FrontierMath` & `Humanity's Last Exam (HLE)`** | Private research-grade mathematics & closed multi-disciplinary PhD/expert problems | Exact symbolic/numerical verification & calibrated abstention | Private held-out problem banks defeat web memorization where undergrad math/trivia suites saturate |
+| **`ARC-AGI-2` & `ARC-AGI-3`** | Novel abstract compositional grid priors (`v2`) & interactive exploratory game environments (`v3`) | **Accuracy vs. USD/Compute Pareto curve** | Distinguishes fast single-pass priors from high-compute test-time program synthesis and environment-exploration loops |
+| **$\tau$-bench & $\tau^2$-bench** | Multi-turn policy-constrained customer & dual-control telecom troubleshooting | Unbiased **`pass^k`** ($k \in \{4, 8\}$) over final DB state | Exposes sharp multi-turn policy consistency collapse hidden by single-trial `pass@1` averages |
+| **`BrowseComp` & `OSWorld`** | Deep multi-hop needle-in-the-web research vs. full Ubuntu/Windows/macOS GUI + bash control | Exact fact verification (`BrowseComp`) & OS post-state script assertions (`OSWorld`) | Tests long-horizon browser recovery and pixel/accessibility-tree grounding ([Chapter 6.2](../06-genai-production-and-frontiers/02-multimodal-foundation-models-voice-vla-and-world-models.md)) |
+| **`AgentDojo`** | Dynamic tool-using workspace tasks under adaptive **Indirect Prompt Injection** | **Benign Utility under Attack** vs. **Attack Success Rate (`ASR`)** | Evaluates whether security guardrails preserve legitimate task completion while driving `ASR` $\to 0\%$ |
+
+- **Contamination Forensics Protocol**:
+  Embed unique `GUID` canary strings inside public eval repositories so compliant crawlers exclude them, partition leaderboards strictly by **model knowledge-cutoff vs. problem publication timestamp**, and audit suspect score jumps with **counterfactual perturbation tests** (renaming schema identifiers, permuting numeric constants, or translating spec prose—memorized models collapse by $>20\text{–}40\%$ while genuine reasoners remain invariant).
 
 ---
 
@@ -152,10 +171,12 @@ def pass_at_k(n: int, c: int, k: int) -> float:
 
 
 def pass_power_k(n: int, c: int, k: int) -> float:
-    """Customer-facing consistency metric pass^k: P(all k independent trials succeed)."""
+    """Exact minimum-variance unbiased hypergeometric estimator of pass^k: C(c, k) / C(n, k)."""
     if not (1 <= k <= n) or not (0 <= c <= n):
         raise ValueError(f"Invalid parameters: n={n}, c={c}, k={k}")
-    return (c / n) ** k
+    if c < k:
+        return 0.0
+    return math.prod((c - i) / (n - i) for i in range(k))
 
 
 def cohens_kappa(human_labels: Sequence[int], judge_labels: Sequence[int]) -> float:
@@ -182,9 +203,14 @@ class TrackedArg:
 
 
 class DeterministicSecurityGate:
-    """Enforces taint isolation and HITL confirmation across Lethal-Trifecta sinks."""
+    """Fail-closed default-deny firewall enforcing tool allowlists, taint isolation, and HITL gates."""
 
-    CRITICAL_SINKS: dict[str, set[str]] = {
+    READ_ONLY_TOOLS: set[str] = {
+        "read_issue",
+        "search_knowledge_base",
+        "inspect_schema",
+    }
+    GUARDED_SINKS: dict[str, set[str]] = {
         "send_email": {"to", "cc", "bcc"},
         "webhook_post": {"url"},
         "exec_command": {"cmd"},
@@ -197,14 +223,16 @@ class DeterministicSecurityGate:
         context_holds_private_data: bool,
         hitl_approved: bool = False,
     ) -> tuple[bool, str]:
-        for sink_param in self.CRITICAL_SINKS.get(tool, set()):
+        if tool not in self.READ_ONLY_TOOLS and tool not in self.GUARDED_SINKS:
+            return False, "BLOCKED: Unregistered tool (fail-closed policy)"
+        for sink_param in self.GUARDED_SINKS.get(tool, set()):
             tracked = args.get(sink_param)
             if tracked is not None and tracked.taint == Taint.UNTRUSTED:
                 return (
                     False,
                     f"DENIED_TAINT_VIOLATION: '{tool}.{sink_param}' tainted by untrusted external data.",
                 )
-        if context_holds_private_data and tool in self.CRITICAL_SINKS and not hitl_approved:
+        if context_holds_private_data and tool in self.GUARDED_SINKS and not hitl_approved:
             return False, f"PENDING_HITL_CONFIRMATION: '{tool}' requires explicit user sign-off."
         return True, "PERMITTED"
 ```

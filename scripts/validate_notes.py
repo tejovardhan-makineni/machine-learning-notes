@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """Automated quality gate for The Machine Learning, LLM & Agentic AI Field Guide.
 
-Validates:
+Validates across all Markdown documents (both `docs/` and `book/` when present):
 1. Presence of required open-source governance files and all expected handbook chapters.
-2. Absence of residual Obsidian [[wikilinks]] outside fenced code blocks.
+2. Absence of residual Obsidian [[wikilinks]] or leaked local machine URIs (file:///Users/, obsidian://).
 3. Resolution of every internal relative Markdown link (and optional #heading-anchor).
 4. Proper closure of all fenced code/diagram blocks.
 5. Python 3 AST syntax validity for every ```python code block.
-6. Balanced $$ display-math delimiters outside fenced code blocks.
+6. Balanced $$ display-math AND inline $ delimiters outside fenced code blocks.
+7. GitHub-safe Mermaid syntax (no raw HTML tags or unquoted parentheses in square-bracket nodes).
 """
 
 from __future__ import annotations
@@ -50,19 +51,22 @@ EXPECTED_DOCS = [
     "docs/03-deep-learning/01-autodiff-backprop-and-optimization-dynamics.md",
     "docs/03-deep-learning/02-normalization-regularization-and-training-stability.md",
     "docs/03-deep-learning/03-cnns-sequence-models-and-latent-generative-models.md",
+    "docs/03-deep-learning/04-graph-neural-networks-and-geometric-dl.md",
     "docs/04-transformers-and-llms/README.md",
     "docs/04-transformers-and-llms/01-attention-mechanisms-and-transformer-architectures.md",
     "docs/04-transformers-and-llms/02-tokenization-pretraining-and-scaling-laws.md",
-    "docs/04-transformers-and-llms/03-rag-embeddings-and-hybrid-retrieval.md",
-    "docs/04-transformers-and-llms/04-post-training-peft-rlhf-dpo-and-test-time-compute.md",
+    "docs/04-transformers-and-llms/03-post-training-peft-rlhf-dpo-and-test-time-compute.md",
+    "docs/04-transformers-and-llms/04-rag-embeddings-and-hybrid-retrieval.md",
+    "docs/04-transformers-and-llms/05-inference-optimization-kv-cache-and-quantization.md",
     "docs/05-agentic-ai-systems/README.md",
     "docs/05-agentic-ai-systems/01-tool-use-react-planning-and-memory-architectures.md",
     "docs/05-agentic-ai-systems/02-multi-agent-orchestration-and-mcp-protocols.md",
     "docs/05-agentic-ai-systems/03-agent-evaluation-harnesses-guardrails-and-security.md",
     "docs/06-genai-production-and-frontiers/README.md",
-    "docs/06-genai-production-and-frontiers/01-inference-optimization-kv-cache-and-quantization.md",
-    "docs/06-genai-production-and-frontiers/02-diffusion-flow-matching-multimodal-and-world-models.md",
+    "docs/06-genai-production-and-frontiers/01-diffusion-flow-matching-and-video-generation.md",
+    "docs/06-genai-production-and-frontiers/02-multimodal-foundation-models-voice-vla-and-world-models.md",
     "docs/06-genai-production-and-frontiers/03-mlops-llmops-drift-monitoring-and-governance.md",
+    "docs/07-reference/README.md",
     "docs/07-reference/math-and-complexity-cheatsheet.md",
     "docs/07-reference/system-design-playbooks.md",
     "docs/07-reference/glossary-and-reading-list.md",
@@ -71,16 +75,17 @@ EXPECTED_DOCS = [
 FENCE_RE = re.compile(r"^(\s*)(`{3,}|~{3,})([^\n]*)$")
 LINK_RE = re.compile(r"(?<!!)\[([^\]]+)\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
 WIKILINK_RE = re.compile(r"\[\[[^\]]+\]\]")
+LOCAL_URI_RE = re.compile(r"(?:obsidian://|file:///Users/)")
 HEADING_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*$")
 
 
 def slugify_heading(raw: str) -> str:
-    """Approximate GitHub / Python-Markdown heading slug generation."""
+    """GitHub-Flavored Markdown heading slug generation (preserving double-hyphens around removed punctuation)."""
     text = re.sub(r"`([^`]*)`", r"\1", raw)
     text = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", text)
     text = text.strip().lower()
-    text = re.sub(r"[^\w\s-]", "", text)
-    text = re.sub(r"[\s]+", "-", text)
+    text = re.sub(r"[^\w -]", "", text)
+    text = text.replace(" ", "-")
     return text.strip("-")
 
 
@@ -121,7 +126,6 @@ def strip_inline_code(line: str) -> str:
 def main() -> int:
     errors: list[str] = []
 
-    # 1. Check required root files & JSON metadata validity
     for rel in REQUIRED_ROOT_FILES:
         p = ROOT / rel
         if not p.exists() or p.stat().st_size == 0:
@@ -134,7 +138,6 @@ def main() -> int:
         except json.JSONDecodeError as exc:
             errors.append(f"Invalid JSON in .zenodo.json: {exc}")
 
-    # 2. Check expected docs chapters
     for rel in EXPECTED_DOCS:
         p = ROOT / rel
         if not p.exists() or p.stat().st_size == 0:
@@ -180,7 +183,6 @@ def main() -> int:
                     fence_buf = []
                     continue
                 elif ticks[0] == fence_char and len(ticks) >= fence_len and info == "":
-                    # Closing fence
                     block_code = "\n".join(fence_buf)
                     if fence_lang in {"python", "py"}:
                         python_blocks += 1
@@ -207,8 +209,19 @@ def main() -> int:
                         )
                         if not first_non_empty.startswith(valid_starts):
                             errors.append(
-                                f"{rel_md}:{fence_start_line}: Unsupported or empty Mermaid diagram header: {first_non_empty!r}"
+                                f"{rel_md}:{fence_start_line}: Unsupported or empty Mermaid header: {first_non_empty!r}"
                             )
+                        for m_off, m_ln in enumerate(fence_buf):
+                            if re.search(r"<(br|b|i|sub|sup)\b", m_ln, re.I):
+                                errors.append(
+                                    f"{rel_md}:{fence_start_line + 1 + m_off}: Raw HTML tag inside Mermaid diagram: {m_ln.strip()}"
+                                )
+                            for bm in re.finditer(r'\b[A-Za-z0-9_]+\[([^"\]]+)\]', m_ln):
+                                lbl = bm.group(1)
+                                if "(" in lbl or ")" in lbl:
+                                    errors.append(
+                                        f"{rel_md}:{fence_start_line + 1 + m_off}: Unquoted parentheses in Mermaid node [{lbl}]"
+                                    )
                     in_fence = False
                     fence_char = ""
                     fence_len = 0
@@ -224,19 +237,26 @@ def main() -> int:
         if in_fence:
             errors.append(f"{rel_md}:{fence_start_line}: Unclosed code fence ({fence_lang or 'plain'})")
 
-        # Validate non-fenced prose: wikilinks, relative links, balanced $$ math
         display_math_count = 0
+        in_display_math = False
         for idx, raw_line in non_fence_lines:
             clean_line = strip_inline_code(raw_line)
 
-            # Check residual wikilinks
             if WIKILINK_RE.search(clean_line):
                 errors.append(f"{rel_md}:{idx}: Residual Obsidian [[wikilink]] found: {raw_line.strip()}")
 
-            # Count $$ occurrences
-            display_math_count += len(re.findall(r"\$\$", clean_line))
+            if LOCAL_URI_RE.search(clean_line):
+                errors.append(f"{rel_md}:{idx}: Leaked machine-local URI found: {raw_line.strip()}")
 
-            # Validate relative links
+            no_esc = clean_line.replace(r"\$", "")
+            dd = no_esc.count("$$")
+            display_math_count += dd
+            s_inline = no_esc.replace("$$", "")
+            if dd % 2 == 1:
+                in_display_math = not in_display_math
+            if not in_display_math and s_inline.count("$") % 2 != 0:
+                errors.append(f"{rel_md}:{idx}: Unbalanced inline '$' math delimiter: {raw_line[:100]}")
+
             for lm in LINK_RE.finditer(clean_line):
                 target = lm.group(2).strip()
                 if target.startswith(("http://", "https://", "mailto:", "tel:")):
@@ -256,7 +276,7 @@ def main() -> int:
 
                 if resolved.is_dir():
                     errors.append(
-                        f"{rel_md}:{idx}: Relative link '{target}' points to directory instead of explicit .md file"
+                        f"{rel_md}:{idx}: Relative link '{target}' points to directory instead of explicit file"
                     )
                     continue
 

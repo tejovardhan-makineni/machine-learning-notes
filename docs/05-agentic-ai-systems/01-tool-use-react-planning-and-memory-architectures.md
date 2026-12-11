@@ -1,6 +1,7 @@
-# Tool Use, ReAct, Planning & Memory Architectures
+# Chapter 5.1: Tool Use, ReAct, Planning & Memory Architectures
 
 An LLM becomes an operational agent only when stochastic token generation is reliably coupled to deterministic execution engines and persistent multi-horizon state.
+While frontier reasoning models increasingly internalize multi-turn tool selection, code execution, and error recovery directly into policy weights via **Multi-Turn Tool-Integrated RLVR** ([Chapter 4.3](../04-transformers-and-llms/03-post-training-peft-rlhf-dpo-and-test-time-compute.md)), reliable deployment still depends on deterministic runtime scaffolding.
 Productionizing that coupling requires four core subsystems:
 **grammar-constrained structured decoding**, **Agent-Computer Interface (`ACI`) engineering**, **closed-loop reasoning and search controllers**, and a **KV-cache-preserving four-tier memory architecture**.
 
@@ -26,14 +27,14 @@ $$
 \tilde{z}_{t,v} = \begin{cases} z_{t,v} & \text{if } v \in M(s_t) \\ -\infty & \text{if } v \notin M(s_t) \end{cases}, \qquad p(y_t = v \mid y_{<t}, x) = \frac{\exp(\tilde{z}_{t,v} / \tau)}{\sum_{u \in \mathcal{V}} \exp(\tilde{z}_{t,u} / \tau)}
 $$
 
-By caching adaptive token bitmasks per state and separating context-independent character tries from stack-dependent transitions,
-engines compute $M(s_t)$ on CPU in microseconds asynchronously alongside GPU Tensor-Core execution—guaranteeing $100\%$ syntactic validity (barring `max_tokens` cutoff) at near-zero decode overhead.
+By caching adaptive token bitmasks per finite-state machine (`FSM`) state and separating context-independent character tries from stack-dependent transitions,
+engines (such as `SGLang` and `vLLM`, detailed in [Chapter 4.5](../04-transformers-and-llms/05-inference-optimization-kv-cache-and-quantization.md)) compute $M(s_t)$ on CPU in microseconds asynchronously alongside GPU Tensor-Core execution—guaranteeing $100\%$ syntactic validity (barring `max_tokens` cutoff) at near-zero decode overhead. For `RLVR` reasoning models, **structural tag switching** (`XGrammar`) keeps `<think>...</think>` reasoning completely unconstrained ($M(s_t) = \mathcal{V}$) and engages JSON `PDA`/`CFG` masks strictly inside `<tool_call>...</tool_call>` delimiters.
 
 ### Schema Complexity Pitfalls
 
 1. **Combinatorial DFA State Explosion**:
    Deeply nested `anyOf`/`oneOf` unions, wide numeric bounded regexes, or large `minItems`/`maxItems` cardinalities trigger exponential automaton state blowup during compilation,
-   spiking first-token latency (`TTFT`) or exhausting host RAM.
+   spiking Time To First Token (`TTFT`, [Chapter 4.5](../04-transformers-and-llms/05-inference-optimization-kv-cache-and-quantization.md)) or exhausting host RAM.
    Keep tool schemas flat and move semantic cross-field invariants (e.g., `start_date < end_date`) into deterministic post-parse validators.
 2. **Reasoning Starvation from Key Ordering**:
    Autoregressive decoding conditions strictly left-to-right.
@@ -77,21 +78,21 @@ control loops trade off sequential latency against global search horizon:
    steering trial $k+1$ via $\pi_\theta(a_t \mid h_t, \mathcal{M}_{\mathrm{refl}})$ without gradient updates.
 4. **LATS (Language Agent Tree Search)**:
    Embeds LLM thought/action expansion inside Monte Carlo Tree Search (MCTS).
-   Selection traverses from root state $s_0$ using Upper Confidence Trees (UCT):
+   Selection traverses from root state $s_0$ using **Upper Confidence Trees (UCT)** (evaluating any unvisited child action with $N(s, a) = 0$ first before applying the exploration bonus) or AlphaZero-style prior-guided **PUCT** weighted by policy probability $P_\theta(a \mid s)$:
 
 $$
-a^* = \arg\max_{a \in \mathcal{A}(s)} \left[ Q(s, a) + c_{\mathrm{puct}} \sqrt{\frac{\ln N(s)}{1 + N(s, a)}} \right]
+a^*_{\mathrm{UCT}} = \arg\max_{a \in \mathcal{A}(s)} \left[ Q(s, a) + c \sqrt{\frac{\ln N(s)}{N(s, a)}} \right], \qquad a^*_{\mathrm{PUCT}} = \arg\max_{a \in \mathcal{A}(s)} \left[ Q(s, a) + c_{\mathrm{puct}} P_\theta(a \mid s) \frac{\sqrt{N(s)}}{1 + N(s, a)} \right]
 $$
 
-where $Q(s, a)$ blends deterministic test pass rates with value critiques and $N(s, a)$ counts visits.
+where $Q(s, a)$ blends deterministic test pass rates with value critiques and $N(s, a)$ counts state-action visits.
 Because backtracking requires restoring prior world states, LATS applies strictly to **reversible or snapshotable environments** (ephemeral container snapshots, SQL savepoints)—never live external side-effect APIs.
 
-| Controller | LLM Calls / Run | Handles Mid-Flight Surprises | Reversible Env Needed? | Canonical Use Case |
+| Controller | LLM Calls / Run ($b$ = Branching, $D$ = Depth) | Handles Mid-Flight Surprises | Reversible Env Needed? | Canonical Use Case |
 | :--- | :---: | :---: | :---: | :--- |
 | **ReAct** | $O(T)$ | Immediately every turn | No | Interactive debugging, live API diagnostics |
-| **Plan-and-Execute** | $1\text{–}3$ plan + $O(M)$ worker | Via explicit Replanner trigger | No | Multi-stage reporting, structured ETL workflows |
+| **Plan-and-Execute** | $1\text{–}3$ plan + $O(m)$ worker | Via explicit Replanner trigger | No | Multi-stage reporting, structured ETL workflows |
 | **Reflexion** | $K \times O(T)$ trials | Across trials via critique buffer | Idempotent / resettable test | Automated bug repair, complex query synthesis |
-| **LATS / MCTS** | $O(B \cdot D)$ rollouts | Global multi-branch lookahead | **Yes (strictly required)** | Competitive programming, formal theorem proving |
+| **LATS / MCTS** | $O(b \cdot D)$ per rollout | Global multi-branch lookahead | **Yes (strictly required)** | Competitive programming, formal theorem proving |
 
 ---
 
@@ -112,8 +113,8 @@ flowchart LR
 
 1. **Working Memory (Active Context Window & KV-Prefix Preservation)**:
    Holds the active turn log and current plan scratchpad.
-   Prefix KV caches (`RadixAttention`) reuse prefill tensors if and only if leading tokens match **byte-for-byte**.
-   Keep the system prompt and tool definitions immutable at index `0`, treat the turn list as **append-only**,
+   Prefix KV caches (`RadixAttention`, [Chapter 4.5](../04-transformers-and-llms/05-inference-optimization-kv-cache-and-quantization.md)) reuse prefill tensors if and only if leading tokens match **byte-for-byte**.
+   Keep the system prompt and canonically sorted tool definitions immutable at index `0`, treat the turn list as **append-only**,
    and compact context only at high-watermark occupancy (e.g., $80\%$) by summarizing older middle turns into a stable checkpoint block.
 2. **Episodic Memory (Experiential Trajectories)**:
    Stores timestamped session summaries and Reflexion post-mortems, retrieved via hybrid similarity, exponential recency decay, and event salience:
@@ -127,6 +128,25 @@ $$
    running explicit conflict-resolution jobs so updated facts supersede stale entries rather than co-existing as contradictory chunks.
 4. **Procedural Memory (Executable Skills & Playbooks)**:
    Persists *how* to solve tasks—domain SOP files (`SKILL.md`), few-shot trajectory exemplars, and unit-tested Python helper skills distilled from prior solved runs.
+
+### Prompt Caching Unit Economics in Multi-Turn Agents
+
+Suppose a $T$-turn agent starts with a frozen initial prefix of length $L_{\mathrm{prefix}}$ (system prompt + sorted tool schemas + user brief) and appends $\Delta L$ new tokens (assistant tool invocation + bounded observation) after each turn.
+At turn $t \in \{1, \dots, T\}$, prompt length is $L_t = L_{\mathrm{prefix}} + (t - 1)\Delta L$, producing **quadratic cumulative input volume**:
+
+$$
+L_{\mathrm{cum}}(T) = \sum_{t=1}^{T} L_t = T L_{\mathrm{prefix}} + \frac{T(T - 1)}{2}\Delta L
+$$
+
+Let $c_{\mathrm{in}}$ denote the base uncached input token rate, $\gamma_{\mathrm{write}} \in [1.0, 1.25]$ the cache-write fee multiplier on newly prefilled tokens, and $\gamma_{\mathrm{hit}} \in [0.10, 0.25]$ the cached-read discount multiplier on byte-identical prefix hits.
+While a cache-thrashing trajectory (mutating message `0` or dropping turn `1` via a naive sliding window) pays full prefill cost $C_{\mathrm{uncached}}(T) = c_{\mathrm{in}} L_{\mathrm{cum}}(T)$, an **append-only KV-stable trajectory** writes each token once and reads prior prefixes at discount $\gamma_{\mathrm{hit}}$:
+
+$$
+C_{\mathrm{cached}}(T) = c_{\mathrm{in}} \left[ \gamma_{\mathrm{write}}\Big(L_{\mathrm{prefix}} + (T - 1)\Delta L\Big) + \gamma_{\mathrm{hit}}\left((T - 1)L_{\mathrm{prefix}} + \frac{(T - 1)(T - 2)}{2}\Delta L\right) \right]
+$$
+
+For a $T = 25$-turn coding/analytics session with $L_{\mathrm{prefix}} = 16{,}000$ and $\Delta L = 1{,}000$ ($L_{\mathrm{cum}} = 700{,}000$ input tokens), only $40{,}000$ tokens are newly written while $660{,}000$ hit the prefix cache.
+At $\gamma_{\mathrm{hit}} = 0.10$ and $\gamma_{\mathrm{write}} \in [1.0, 1.25]$, effective billed input drops to $106{,}000\text{--}116{,}000$ token-equivalents—cutting session input cost by **$6.03\text{--}6.60\times$** (and **$6.31\text{--}6.86\times$** at $L_{\mathrm{prefix}} = 32{,}000$, or **$7.5\text{--}8.3\times$** across $50$-turn sessions), whereas mid-prompt edits or per-turn FIFO sliding windows shift token offsets and forfeit $100\%$ of prefix reuse.
 
 ---
 
@@ -163,12 +183,35 @@ class BoundedReActExecutor:
     max_steps: int = 10
     max_duplicate_calls: int = 2
     _tools: dict[str, ToolSpec] = field(default_factory=dict)
-    _idempotency_cache: dict[str, str] = field(default_factory=dict)
+    # Keyed by (tool_name, idem_key) -> (args_sha256, cached_json_envelope)
+    _idempotency_cache: dict[tuple[str, str], tuple[str, str]] = field(default_factory=dict)
 
     def register(self, spec: ToolSpec) -> None:
         self._tools[spec.name] = spec
 
-    def _dispatch(self, name: str, args: dict[str, Any], idem_key: str | None) -> str:
+    @staticmethod
+    def _parse_arguments(raw_args: Any) -> tuple[dict[str, Any] | None, str | None]:
+        if raw_args is None:
+            return {}, None
+        if isinstance(raw_args, dict):
+            return raw_args, None
+        if isinstance(raw_args, str):
+            try:
+                parsed = json.loads(raw_args) if raw_args.strip() else {}
+            except json.JSONDecodeError as exc:
+                return None, f"Malformed JSON arguments string: {exc.msg}"
+            if isinstance(parsed, dict):
+                return parsed, None
+            return None, "Decoded JSON arguments must be a JSON object."
+        return None, f"Unsupported arguments payload type: {type(raw_args).__name__}"
+
+    def _dispatch(
+        self,
+        name: str,
+        args: dict[str, Any],
+        args_hash: str,
+        idem_key: str | None,
+    ) -> str:
         spec = self._tools.get(name)
         if spec is None:
             return json.dumps({
@@ -176,12 +219,27 @@ class BoundedReActExecutor:
                 "error_code": "UNKNOWN_TOOL",
                 "recovery_hint": f"Choose one of: {sorted(self._tools)}",
             })
-        if spec.mutates_state and idem_key and idem_key in self._idempotency_cache:
-            return self._idempotency_cache[idem_key]
+
+        if spec.mutates_state and not idem_key:
+            return json.dumps({
+                "ok": False,
+                "error_code": "MISSING_IDEMPOTENCY_KEY",
+                "recovery_hint": "State-mutating tools require a non-empty 'idempotency_key' parameter.",
+            })
+
+        cache_slot = (name, str(idem_key)) if (spec.mutates_state and idem_key) else None
+        if cache_slot is not None and cache_slot in self._idempotency_cache:
+            cached_hash, cached_envelope = self._idempotency_cache[cache_slot]
+            if cached_hash != args_hash:
+                return json.dumps({
+                    "ok": False,
+                    "error_code": "IDEMPOTENCY_KEY_CONFLICT",
+                    "recovery_hint": "Reuse idempotency_key only for identical arguments; mint a fresh key for modified parameters.",
+                })
+            return cached_envelope
 
         try:
             raw_out = spec.fn(**args)
-            envelope = json.dumps({"ok": True, "result": raw_out}, default=str)
         except (TypeError, ValueError, KeyError) as exc:
             return json.dumps({
                 "ok": False,
@@ -189,23 +247,36 @@ class BoundedReActExecutor:
                 "message": str(exc),
                 "expected_parameters": spec.json_schema,
             })
+        except Exception as exc:  # Broad catch converts runtime/IO faults into self-healing observations
+            return json.dumps({
+                "ok": False,
+                "error_code": "TOOL_EXECUTION_ERROR",
+                "exception_type": type(exc).__name__,
+                "message": str(exc),
+                "recovery_hint": "Inspect error details, adjust inputs, or fall back to an alternative tool.",
+            })
 
-        if len(envelope) > spec.max_output_chars:
+        # Check payload length BEFORE single-pass JSON envelope encoding to prevent broken mid-escape slices
+        raw_rendered = raw_out if isinstance(raw_out, str) else json.dumps(raw_out, default=str)
+        if len(raw_rendered) > spec.max_output_chars:
             envelope = json.dumps({
                 "ok": True,
                 "truncated": True,
-                "total_chars": len(envelope),
-                "preview": envelope[: spec.max_output_chars],
+                "total_chars": len(raw_rendered),
+                "preview": raw_rendered[: spec.max_output_chars],
                 "recovery_hint": "Apply narrower filters or paginate with limit/cursor.",
             })
-        if spec.mutates_state and idem_key:
-            self._idempotency_cache[idem_key] = envelope
+        else:
+            envelope = json.dumps({"ok": True, "result": raw_out}, default=str)
+
+        if cache_slot is not None:
+            self._idempotency_cache[cache_slot] = (args_hash, envelope)
         return envelope
 
     def run(self, user_goal: str) -> str:
         tool_schemas = [
             {"name": s.name, "description": s.description, "parameters": s.json_schema}
-            for s in self._tools.values()
+            for s in sorted(self._tools.values(), key=lambda s: s.name)
         ]
         messages: list[dict[str, Any]] = [
             {"role": "system", "content": self.system_prompt},
@@ -220,21 +291,42 @@ class BoundedReActExecutor:
             if not call:
                 return str(assistant_turn.get("content", ""))
 
-            sig = hashlib.sha256(json.dumps(call, sort_keys=True).encode("utf-8")).hexdigest()
+            name = str(call.get("name", ""))
+            parsed_args, parse_err = self._parse_arguments(call.get("arguments"))
+            if parsed_args is None:
+                obs = json.dumps({
+                    "ok": False,
+                    "error_code": "INVALID_ARGUMENTS_JSON",
+                    "message": parse_err,
+                    "recovery_hint": "Emit arguments as a valid JSON object matching the tool schema.",
+                })
+                messages.append({"role": "tool", "name": name, "content": obs})
+                continue
+
+            # Pop schema-level idempotency_key so clean_args matches spec.fn and canonical loop hashing
+            clean_args = dict(parsed_args)
+            idem_key = clean_args.pop("idempotency_key", None) or call.get("idempotency_key")
+            canonical_payload = json.dumps({"name": name, "arguments": clean_args}, sort_keys=True, default=str)
+            sig = hashlib.sha256(canonical_payload.encode("utf-8")).hexdigest()
+            args_hash = hashlib.sha256(
+                json.dumps(clean_args, sort_keys=True, default=str).encode("utf-8")
+            ).hexdigest()
+
             call_counts[sig] = call_counts.get(sig, 0) + 1
             if call_counts[sig] > self.max_duplicate_calls:
                 obs = json.dumps({
                     "ok": False,
                     "error_code": "DUPLICATE_CALL_CIRCUIT_BREAKER",
-                    "recovery_hint": "Identical call already tried; alter arguments or conclude.",
+                    "recovery_hint": "Identical (tool, arguments) call already tried; alter arguments or conclude.",
                 })
             else:
                 obs = self._dispatch(
-                    name=call["name"],
-                    args=call.get("arguments", {}),
-                    idem_key=call.get("idempotency_key"),
+                    name=name,
+                    args=clean_args,
+                    args_hash=args_hash,
+                    idem_key=idem_key,
                 )
-            messages.append({"role": "tool", "name": call["name"], "content": obs})
+            messages.append({"role": "tool", "name": name, "content": obs})
 
         raise RuntimeError(f"Terminated: exceeded max_steps={self.max_steps} step budget.")
 ```

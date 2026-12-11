@@ -12,8 +12,8 @@ abstract: >-
   analysis, KV-cache sizing, quantization, diffusion/flow matching, and LLMOps
   drift governance).
 type: dataset
-version: "1.0.0"
-date-released: "2026-12-10"
+version: "1.1.0"
+date-released: "2026-12-11"
 license: CC-BY-4.0
 license-url: "https://creativecommons.org/licenses/by/4.0/"
 repository-code: "https://github.com/tejovardhan-makineni/machine-learning-notes"

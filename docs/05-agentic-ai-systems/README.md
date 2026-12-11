@@ -36,7 +36,7 @@ Sound architecture selects the lowest tier capable of meeting task accuracy and 
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | **1. Single LLM Call** | Application code ($1$ step) | $0.3\text{–}3\text{ s}$ | Very High (CFG schema-enforced) | $1\times$ baseline; deterministic ceiling | Single-step error $(1 - p)$ | Classification, entity extraction, summarization |
 | **2. Deterministic Workflow** (Prompt Chaining / Router / Map-Reduce) | Application DAG / explicit state machine | $2\text{–}15\text{ s}$ (parallelizable stages) | High (programmatic assertions between steps) | $2\text{–}8\times$ baseline; tightly bounded | Low; code gates catch malformed outputs early | Document ingestion pipelines, tiered intent routing, citation-checked RAG |
-| **3. Tool-Augmented ReAct Loop** | Single LLM policy within step budget $T_{\max}$ | $5\text{–}60\text{ s}$ (sequential turns) | Moderate (path adapts to tool outputs) | $5\text{–}25\times$; requires prefix KV caching | Moderate; mitigated via idempotent poka-yoke tools | Interactive SQL/BI analysts, log triage, multi-source enterprise search |
+| **3. Tool-Augmented ReAct Loop** | Single LLM policy within step budget $T_{\max}$ | $5\text{–}60\text{ s}$ (sequential turns) | Moderate (path adapts to tool outputs) | $5\text{–}25\times$; requires prefix KV caching ([Ch. 4.5](../04-transformers-and-llms/05-inference-optimization-kv-cache-and-quantization.md)) | Moderate; mitigated via idempotent poka-yoke tools | Interactive SQL/BI analysts, log triage, multi-source enterprise search |
 | **4. Multi-Agent Orchestrator** | Lead orchestrator + isolated worker contexts | $15\text{–}180\text{ s}$ (parallel fan-out + synthesis) | Moderate-Low (emergent coordination) | $15\text{–}100\times$; isolated subagents curb parent bloat | High unless guarded by objective verification gates | Multi-file codebase refactoring, parallel research synthesis, multi-domain audits |
 | **5. Open-Ended Environment Agent** | Autonomous policy over container / OS / browser | Minutes to hours (asynchronous) | Low (unbounded environment state space) | $50\text{–}500\times+$; requires hard USD caps | Severe; demands microVM sandboxing, taint policy & `pass^k` CI | Autonomous software engineering, GUI computer use, exploratory scientific workflows |
 
@@ -59,16 +59,15 @@ flowchart TD
 
 1. **[Chapter 5.1 — Tool Use, ReAct, Planning & Memory Architectures](./01-tool-use-react-planning-and-memory-architectures.md)**
    Formalizes Context-Free Grammar (CFG) constrained decoding and finite-state token masking ($-\infty$ on invalid transitions),
-   **Agent-Computer Interface (`ACI`)** poka-yoke engineering, closed-loop controllers (**ReAct**, **Plan-and-Execute**, **Reflexion**, and **LATS** tree search),
-   and the four-tier **Agent Memory Taxonomy** (Working, Episodic, Semantic, and Procedural memory) with KV-cache prefix preservation.
+   **Agent-Computer Interface (`ACI`)** poka-yoke engineering, closed-loop controllers (**ReAct**, **Plan-and-Execute**, **Reflexion**, and **LATS** UCT/PUCT tree search),
+   and the four-tier **Agent Memory Taxonomy** (Working, Episodic, Semantic, and Procedural memory) with quadratic multi-turn **prompt-caching unit economics**.
 2. **[Chapter 5.2 — Multi-Agent Orchestration & Model Context Protocol (MCP)](./02-multi-agent-orchestration-and-mcp-protocols.md)**
-   Derives multi-step error compounding ($p^k$) and proves how verification gates paired with isolated subagent contexts reshape trajectory reliability.
-   Covers six canonical orchestration patterns, the **Model Context Protocol (MCP)** Host-Client-Server JSON-RPC 2.0 specification (`Tools`, `Resources`, `Prompts`, `Sampling`),
-   `stdio` vs. Streamable HTTP transports, lazy tool discovery, and coding worktree architectures.
+   Derives multi-step error compounding ($p^k$) and the exact conditional Markov retry series showing how verification gates paired with isolated subagent contexts reshape trajectory reliability.
+   Covers six canonical orchestration patterns, **`CodeAct`** programmatic tool composition, the **Model Context Protocol (MCP)** Host-Client-Server JSON-RPC 2.0 specification versus horizontal **Agent-to-Agent (`A2A`)** federation, lazy tool discovery, and coding worktree architectures.
 3. **[Chapter 5.3 — Agent Evaluation Harnesses, Guardrails & Security](./03-agent-evaluation-harnesses-guardrails-and-security.md)**
-   Constructs the three-layer agent evaluation pyramid from deterministic AST/DB-diff assertions to stochastic **`pass@k`** vs. **`pass^k`** reliability estimators
-   and bias-calibrated **LLM-as-a-Judge** harnesses.
-   Formalizes indirect prompt injection, confused deputy escalation, the **Lethal Trifecta**, and defense-in-depth Dual-LLM taint tracking and microVM sandboxing.
+   Constructs the three-layer agent evaluation pyramid from deterministic AST/DB-diff assertions to unbiased combinatorial **`pass@k`** vs. exact hypergeometric **`pass^k`** ($\binom{c}{k}/\binom{n}{k}$) consistency estimators,
+   late-2026 frontier agent benchmark forensics, and bias-calibrated **LLM-as-a-Judge** harnesses.
+   Formalizes indirect prompt injection, confused deputy escalation, the **Lethal Trifecta**, and fail-closed Dual-LLM taint tracking with microVM sandboxing.
 
 ---
 
@@ -91,4 +90,4 @@ Pair these chapters with the executable Jupyter labs (`31`–`36`, `43`–`44`, 
 
 ---
 
-**Previous:** [Part IV: Transformers & Large Language Models](../04-transformers-and-llms/README.md) | **Part Index:** [Handbook Home](../index.md) | **Next:** [Chapter 5.1: Tool Use, ReAct, Planning & Memory](./01-tool-use-react-planning-and-memory-architectures.md) | **Next Part:** [Part VI: GenAI Production & Frontiers](../06-genai-production-and-frontiers/README.md)
+**Previous:** [Chapter 4.5: Inference, KV-Cache & Quantization](../04-transformers-and-llms/05-inference-optimization-kv-cache-and-quantization.md) | **Part Index:** [Handbook Home](../index.md) | **Next:** [Chapter 5.1: Tool Use, ReAct, Planning & Memory](./01-tool-use-react-planning-and-memory-architectures.md) | **Next Part:** [Part VI: GenAI Production & Frontiers](../06-genai-production-and-frontiers/README.md)

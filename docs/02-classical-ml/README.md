@@ -8,33 +8,33 @@ Part II develops the statistical learning theory, convex and functional optimiza
 
 ## 1. Full Bias-Variance-Irreducible Noise Decomposition Derivation
 
-Suppose observations follow $y = f^*(x) + \epsilon$, where $f^*(x) = \mathbb{E}[y \mid x]$ is the deterministic Bayes-optimal regression function and $\epsilon$ is zero-mean observation noise with conditional variance $\mathbb{E}[\epsilon \mid x] = 0$ and $\mathrm{Var}(\epsilon \mid x) = \mathbb{E}[\epsilon^2 \mid x] = \sigma_\epsilon^2$.
+Suppose observations follow $y = f^*(\mathbf{x}) + \epsilon$, where $f^*(\mathbf{x}) = \mathbb{E}[y \mid \mathbf{x}]$ is the deterministic Bayes-optimal regression function and $\epsilon$ is zero-mean observation noise with conditional variance $\mathbb{E}[\epsilon \mid \mathbf{x}] = 0$ and $\mathrm{Var}(\epsilon \mid \mathbf{x}) = \mathbb{E}[\epsilon^2 \mid \mathbf{x}] = \sigma_\epsilon^2$.
 
-Let $\hat{f}_{\mathcal{D}}(x)$ denote an estimator trained on a random size-$N$ dataset $\mathcal{D} \sim P^N$, and define the **expected predictor** across all training draws of size $N$ as $\bar{f}(x) = \mathbb{E}_{\mathcal{D}}[\hat{f}_{\mathcal{D}}(x)]$. Expanding expected out-of-sample squared error at test point $x$ over both training-set randomness $\mathcal{D}$ and independent test noise $y = f^*(x) + \epsilon$:
-
-$$
-\mathbb{E}_{\mathcal{D}, y}\left[(y - \hat{f}_{\mathcal{D}}(x))^2 \,\Big|\, x\right] = \mathbb{E}_{\mathcal{D}, \epsilon}\left[\left((f^*(x) - \hat{f}_{\mathcal{D}}(x)) + \epsilon\right)^2 \,\Big|\, x\right]
-$$
-
-Expanding the outer square produces $\mathbb{E}_{\mathcal{D}}[(f^*(x) - \hat{f}_{\mathcal{D}}(x))^2] + 2\,\mathbb{E}_{\mathcal{D}}[f^*(x) - \hat{f}_{\mathcal{D}}(x)]\,\mathbb{E}[\epsilon \mid x] + \mathbb{E}[\epsilon^2 \mid x]$. Because test noise $\epsilon$ is independent of $\mathcal{D}$ and satisfies $\mathbb{E}[\epsilon \mid x] = 0$, the cross-term vanishes identically while $\mathbb{E}[\epsilon^2 \mid x] = \sigma_\epsilon^2$.
-
-Next, subtract and add $\bar{f}(x)$ inside $(f^*(x) - \hat{f}_{\mathcal{D}}(x))^2$:
+Let $\hat{f}_{\mathcal{D}}(\mathbf{x})$ denote an estimator trained on a random size-$n$ dataset $\mathcal{D} \sim P^n$, and define the **expected predictor** across all training draws of size $n$ as $\bar{f}(\mathbf{x}) = \mathbb{E}_{\mathcal{D}}[\hat{f}_{\mathcal{D}}(\mathbf{x})]$. Expanding expected out-of-sample squared error at test point $\mathbf{x}$ over both training-set randomness $\mathcal{D}$ and independent test noise $y = f^*(\mathbf{x}) + \epsilon$:
 
 $$
-\mathbb{E}_{\mathcal{D}}\left[(f^*(x) - \hat{f}_{\mathcal{D}}(x))^2\right] = \mathbb{E}_{\mathcal{D}}\left[\left((f^*(x) - \bar{f}(x)) + (\bar{f}(x) - \hat{f}_{\mathcal{D}}(x))\right)^2\right]
+\mathbb{E}_{\mathcal{D}, y}\left[(y - \hat{f}_{\mathcal{D}}(\mathbf{x}))^2 \,\Big|\, \mathbf{x}\right] = \mathbb{E}_{\mathcal{D}, \epsilon}\left[\left((f^*(\mathbf{x}) - \hat{f}_{\mathcal{D}}(\mathbf{x})) + \epsilon\right)^2 \,\Big|\, \mathbf{x}\right]
 $$
 
-Because $(f^*(x) - \bar{f}(x))$ is constant with respect to $\mathcal{D}$ and $\mathbb{E}_{\mathcal{D}}[\bar{f}(x) - \hat{f}_{\mathcal{D}}(x)] = \bar{f}(x) - \bar{f}(x) = 0$, the second cross-term $2(f^*(x) - \bar{f}(x))\,\mathbb{E}_{\mathcal{D}}[\bar{f}(x) - \hat{f}_{\mathcal{D}}(x)]$ also vanishes, completing the exact **Bias-Variance-Noise Decomposition**:
+Expanding the outer square produces $\mathbb{E}_{\mathcal{D}}[(f^*(\mathbf{x}) - \hat{f}_{\mathcal{D}}(\mathbf{x}))^2] + 2\,\mathbb{E}_{\mathcal{D}}[f^*(\mathbf{x}) - \hat{f}_{\mathcal{D}}(\mathbf{x})]\,\mathbb{E}[\epsilon \mid \mathbf{x}] + \mathbb{E}[\epsilon^2 \mid \mathbf{x}]$. Because test noise $\epsilon$ is independent of $\mathcal{D}$ and satisfies $\mathbb{E}[\epsilon \mid \mathbf{x}] = 0$, the cross-term vanishes identically while $\mathbb{E}[\epsilon^2 \mid \mathbf{x}] = \sigma_\epsilon^2$.
+
+Next, subtract and add $\bar{f}(\mathbf{x})$ inside $(f^*(\mathbf{x}) - \hat{f}_{\mathcal{D}}(\mathbf{x}))^2$:
 
 $$
-\mathbb{E}_{\mathcal{D}, y}\left[(y - \hat{f}_{\mathcal{D}}(x))^2 \,\Big|\, x\right] = \underbrace{\left(\bar{f}(x) - f^*(x)\right)^2}_{\mathrm{Bias}^2(\hat{f}(x))} + \underbrace{\mathbb{E}_{\mathcal{D}}\left[\left(\hat{f}_{\mathcal{D}}(x) - \bar{f}(x)\right)^2\right]}_{\mathrm{Var}(\hat{f}(x))} + \underbrace{\sigma_\epsilon^2}_{\text{Irreducible Noise}}
+\mathbb{E}_{\mathcal{D}}\left[(f^*(\mathbf{x}) - \hat{f}_{\mathcal{D}}(\mathbf{x}))^2\right] = \mathbb{E}_{\mathcal{D}}\left[\left((f^*(\mathbf{x}) - \bar{f}(\mathbf{x})) + (\bar{f}(\mathbf{x}) - \hat{f}_{\mathcal{D}}(\mathbf{x}))\right)^2\right]
+$$
+
+Because $(f^*(\mathbf{x}) - \bar{f}(\mathbf{x}))$ is constant with respect to $\mathcal{D}$ and $\mathbb{E}_{\mathcal{D}}[\bar{f}(\mathbf{x}) - \hat{f}_{\mathcal{D}}(\mathbf{x})] = \bar{f}(\mathbf{x}) - \bar{f}(\mathbf{x}) = 0$, the second cross-term $2(f^*(\mathbf{x}) - \bar{f}(\mathbf{x}))\,\mathbb{E}_{\mathcal{D}}[\bar{f}(\mathbf{x}) - \hat{f}_{\mathcal{D}}(\mathbf{x})]$ also vanishes, completing the exact **Bias-Variance-Noise Decomposition**:
+
+$$
+\mathbb{E}_{\mathcal{D}, y}\left[(y - \hat{f}_{\mathcal{D}}(\mathbf{x}))^2 \,\Big|\, \mathbf{x}\right] = \underbrace{\left(\bar{f}(\mathbf{x}) - f^*(\mathbf{x})\right)^2}_{\mathrm{Bias}^2(\hat{f}(\mathbf{x}))} + \underbrace{\mathbb{E}_{\mathcal{D}}\left[\left(\hat{f}_{\mathcal{D}}(\mathbf{x}) - \bar{f}(\mathbf{x})\right)^2\right]}_{\mathrm{Var}(\hat{f}(\mathbf{x}))} + \underbrace{\sigma_\epsilon^2}_{\text{Irreducible Noise}}
 $$
 
 | Diagnostic / Regularization Lever | Effect on $\mathrm{Bias}^2$ | Effect on $\mathrm{Var}$ | Operational Mechanism |
 | :--- | :--- | :--- | :--- |
-| **Increase Ridge / Lasso $\lambda$** | Increases monotonically | Decreases monotonically | Shrinks weight norm toward zero, trading small bias for huge variance reduction under collinearity. |
+| **Increase Ridge / Lasso $\lambda$** | Increases monotonically | Decreases monotonically | Shrinks weight norm $\lVert\mathbf{w}\rVert$ toward zero, trading small bias for huge variance reduction under collinearity. |
 | **Increase Random Forest Trees $B$** | Unchanged | Decreases to $\rho \sigma^2$ floor | Averages decorrelated bootstrap trees; **cannot overfit** as $B \to \infty$. |
-| **Increase GBDT Boosting Rounds $T$** | Decreases rapidly | Increases gradually | Sequential Newton functional steps; controlled via learning rate $\eta$ and early stopping. |
+| **Increase GBDT Boosting Rounds $M$** | Decreases rapidly | Increases gradually | Sequential Newton functional steps; controlled via learning rate $\eta$ and early stopping. |
 | **Irreducible Noise Ceiling $\sigma_\epsilon^2$** | Unchanged by HPO | Unchanged by HPO | Both train & val losses plateau high; only richer causal features or cleaner labels reduce $\sigma_\epsilon^2$. |
 
 ---
@@ -45,34 +45,38 @@ Wolpert and Macready's **No Free Lunch (NFL) Theorem** proves that when out-of-s
 
 Generalization is possible in practice **only** because real-world physical, biological, and behavioral processes occupy structured subsets of function space, and every algorithm wins precisely where its **inductive bias** aligns with that structure:
 
-- **Regularized GLMs**: Global hyperplane monotonicity and additive coordinate effects ($L_2$ favors distributed small weights; $L_1$ assumes coordinate sparsity).
+- **Regularized GLMs**: Global hyperplane monotonicity $\mathbf{w}^\top\mathbf{x} + b$ and additive coordinate effects ($L_2$ favors distributed small weights; $L_1$ assumes coordinate sparsity).
 - **CART / Random Forests / GBDTs**: Piecewise-constant axis-aligned threshold interactions invariant to strictly monotone feature rescaling (excelling on irregular tabular cutoffs while failing to extrapolate linear trends outside training bounds).
-- **$K$-NN / RBF-Kernel SVMs**: Local Euclidean metric smoothness ($f(x) \approx f(x')$ when $\|x - x'\|_2$ is small—degrading rapidly under high-$d$ distance concentration).
-- **Naive Bayes**: Class-conditional coordinate independence $p(x \mid y) = \prod_{j=1}^d p(x_j \mid y)$, enabling $O(d)$ parameter estimation even at tiny $N$.
+- **Tabular Foundation Models (`TabPFN-v2`)**: In-context approximation to a synthetic Structural Causal Model (SCM) prior predictive distribution $p(y \mid \mathbf{x}, \mathcal{D}_{\mathrm{train}})$ in a single Transformer forward pass without gradient tuning.
+- **$K$-NN / RBF-Kernel SVMs**: Local Euclidean metric smoothness ($f(\mathbf{x}) \approx f(\mathbf{x}')$ when $\|\mathbf{x} - \mathbf{x}'\|_2$ is small—degrading rapidly under high-$d$ distance concentration).
+- **Naive Bayes**: Class-conditional coordinate independence $p(\mathbf{x} \mid y) = \prod_{j=1}^d p(x_j \mid y)$, enabling $O(d)$ parameter estimation even at tiny $n$.
 
 ---
 
 ## 3. Comprehensive Algorithm Selection Matrix
 
-| Algorithm Family | Best $(N, d)$ Regime | Feature Types & Scaling Need | Native Missingness | Intrinsic Interpretability | Training Complexity | Inference Latency | Native Calibration |
+Below, $n$ is training row count ($\mathbf{X} \in \mathbb{R}^{n \times d}$), $d$ is feature count, $B$ is bagging replicate count, $M$ is boosting tree count, $D$ is tree depth, and $L$ is tree leaf count:
+
+| Algorithm Family | Best $(n, d)$ Regime | Feature Types & Scaling Need | Native Missingness | Intrinsic Interpretability | Training Complexity | Inference Latency | Native Calibration |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Ridge / Lasso / Elastic-Net GLM** | Any $N$; excels when $d \gg N$ (sparse text/genomics, $d \sim 10^6$) | Numeric + one-hot; **strict standardization required** | None (impute + `_isna` mask) | **High** (signed log-odds / marginal elasticities) | $O(Nd)$ per proximal/L-BFGS iter (or $O(Nd^2)$ direct) | **$O(d)$** ($< 10\,\mu\text{s}$ dot product) | **Strong** (canonical log-loss MLE; check high-$\lambda$ shrinkage) |
-| **CART Decision Tree** | Small-to-medium $N$; small $d$ | Mixed numeric + categorical; **scale-invariant** | Surrogate / default child routing | **High** (explicit white-box rule path for $D \le 4$) | $O(N d \log N)$ | **$O(D)$** (pointer traversal) | Poor (unsmoothed leaf ratios; overconfident at depth) |
-| **Random Forest** | Medium $N$ ($10^3\text{--}10^6$), medium $d$; low tuning budget | Mixed tabular; **scale-invariant** | Library-dependent (`sklearn` supports `NaN` splits) | Medium (Permutation importance / TreeSHAP) | $O(B \cdot m_{\text{try}} N \log N)$ (embarrassingly parallel) | $O(B \cdot D)$ (higher L3 cache footprint than GBDT) | Moderate-to-poor (tree averaging pushes $\hat{p}$ away from $0$ and $1$) |
-| **GBDT (`XGBoost` / `LightGBM` / `CatBoost`)** | Medium-to-large $N$ ($500\text{--}10^8$), heterogeneous $d \le 5000$ | Heterogeneous numeric + high-cardinality categorical; **scale-invariant** | **First-class** (learned loss-minimizing default child) | Medium-High (exact $O(T L D^2)$ TreeSHAP + monotone bounds) | $O(T \cdot \#\text{bins} \cdot d + T N)$ (`hist` / oblivious trees) | **$O(T \cdot D)$** ($\sim 0.1\text{--}2\text{ ms}$, ultra-fast SIMD in CatBoost) | Good under log-loss + early stopping; apply Platt/Isotonic for risk pricing |
-| **Kernel SVM (RBF / Poly)** | Small-to-medium $N$ ($\le 5 \times 10^4$), dense moderate $d$ | Continuous dense; **strict standardization required** | None (must impute) | Low (dual support-vector expansion) | $O(N^2 d)$ to $O(N^3)$ (prohibitive at large $N$) | $O(N_{\mathrm{SV}} d)$ | **None natively** (hinge margin; requires internal CV Platt scaling) |
-| **$K$-Nearest Neighbors** | Small-to-medium $N$, **low $d \le 20$** (or learned low-$d$ embeddings) | Continuous / cosine embeddings; **strict metric scaling** | None (distance undefined without imputation) | Local example-based ("5 closest historical cases") | $O(1)$ lazy (or $O(N d \log N)$ KD/HNSW index build) | $O(Nd)$ brute-force; $O(\log N)$ ANN | Coarse discrete step fractions $k_+ / K$ |
-| **Naive Bayes (Gaussian / Multinomial)** | Tiny $N$ (cold-start) or ultra-fast high-$d$ sparse bag-of-words | Continuous (Gaussian) or discrete counts (Multinomial) | Ignores missing coordinate $j$ cleanly at inference | **High** (additive per-feature log-likelihood ratios) | **$O(Nd)$** single streaming pass | **$O(K d)$** | **Very Poor** (double-counting correlated features pushes $\hat{p} \to 0$ or $1$) |
+| **Ridge / Lasso / Elastic-Net GLM** | Any $n$; excels when $d \gg n$ (sparse text/genomics, $d \sim 10^6$) | Numeric + one-hot; **strict standardization required** | None (impute + `_isna` mask) | **High** (signed log-odds / marginal elasticities) | $O(nd)$ per proximal/L-BFGS iter (or $O(nd^2)$ direct) | **$O(d)$** ($< 10\,\mu\text{s}$ dot product) | **Strong** (canonical log-loss MLE; check high-$\lambda$ shrinkage) |
+| **CART Decision Tree** | Small-to-medium $n$; small $d$ | Mixed numeric + categorical; **scale-invariant** | Surrogate / default child routing | **High** (explicit white-box rule path for $D \le 4$) | $O(n d \log n)$ | **$O(D)$** (pointer traversal) | Poor (unsmoothed leaf ratios; overconfident at depth) |
+| **Random Forest** | Medium $n$ ($10^3\text{--}10^6$), medium $d$; low tuning budget | Mixed tabular; **scale-invariant** | Library-dependent (`sklearn` supports `NaN` splits) | Medium (Permutation importance / TreeSHAP) | $O(B \cdot m_{\text{try}} n \log n)$ (embarrassingly parallel) | $O(B \cdot D)$ (higher L3 cache footprint than GBDT) | Moderate-to-poor (tree averaging pushes $\hat{p}$ away from $0$ and $1$) |
+| **Histogram GBDT (`XGBoost` / `LightGBM` / `CatBoost`)** | Medium-to-large $n$ ($500\text{--}10^8$), heterogeneous $d \le 5000$ | Heterogeneous numeric + high-cardinality categorical; **scale-invariant** | **First-class** (learned loss-minimizing default child) | Medium-High (exact $O(M L D^2)$ TreeSHAP + monotone bounds) | $O(n d + M(n d D + L \cdot \#\text{bins} \cdot d))$ | **$O(M \cdot D)$** ($\sim 0.05\text{--}2\text{ ms}$, branchless $2^D$ SIMD in CatBoost) | Good under log-loss + early stopping; apply Platt/Isotonic for risk pricing |
+| **Tabular Foundation Models (`TabPFN-v2` / `TabM`)** | Small-to-medium **$n \le 50{,}000$, $d \le 500$** | Mixed numeric + categorical; automatic internal scaling | **First-class** (native in-context missingness encoding) | Low-Medium (permutation / KernelSHAP wrapper) | **Zero-HPO** in-context forward pass (`TabPFN-v2`); $O(E B d_{\mathrm{hid}}^2)$ (`TabM`) | $10\text{--}200\text{ ms}$ GPU (`TabPFN-v2`); $\sim 1\text{ ms}$ (`TabM`) | **Strong** (approximates Bayesian posterior predictive) |
+| **Kernel SVM (RBF / Poly)** | Small-to-medium $n$ ($\le 5 \times 10^4$), dense moderate $d$ | Continuous dense; **strict standardization required** | None (must impute) | Low (dual support-vector expansion) | $O(n^2 d)$ to $O(n^3)$ (prohibitive at large $n$) | $O(n_{\mathrm{SV}} d)$ | **None natively** (hinge margin; requires internal CV Platt scaling) |
+| **$K$-Nearest Neighbors** | Small-to-medium $n$, **low $d \le 20$** (or learned low-$d$ embeddings) | Continuous / cosine embeddings; **strict metric scaling** | None (distance undefined without imputation) | Local example-based ("5 closest historical cases") | $O(1)$ lazy (or $O(n d \log n)$ KD/HNSW index build) | $O(nd)$ brute-force; $O(\log n)$ ANN | Coarse discrete step fractions $k_+ / K$ |
+| **Naive Bayes (Gaussian / Multinomial)** | Tiny $n$ (cold-start) or ultra-fast high-$d$ sparse bag-of-words | Continuous (Gaussian) or discrete counts (Multinomial) | Ignores missing coordinate $j$ cleanly at inference | **High** (additive per-feature log-likelihood ratios) | **$O(nd)$** single streaming pass | **$O(K d)$** | **Very Poor** (double-counting correlated features pushes $\hat{p} \to 0$ or $1$) |
 
 ```mermaid
 flowchart TD
-    START["Structured / Tabular Supervised Problem"] --> Q1{"High-dimensional sparse (d >> N) or strict sub-50us linear SLA?"}
+    START["Structured / Tabular Supervised Problem"] --> Q1{"High-dimensional sparse (d >> n) or strict sub-50us linear SLA?"}
     Q1 -->|"Yes"| GLM["Ch 2.1: Regularized GLM (Logistic / Ridge / Elastic Net)"]
     Q1 -->|"No"| Q2{"Time-series trend extrapolation beyond training range?"}
-    Q2 -->|"Yes"| HYB["Ch 2.1 + 2.2: Detrend with Linear / ARIMA + GBDT on Residuals"]
-    Q2 -->|"No"| Q3{"Sample size N < 500 or cold-start strict regulatory scorecard?"}
-    Q3 -->|"Yes"| SMALL["Ch 2.1 / 2.3: Penalized GLM, Naive Bayes, or Shallow Monotone Tree"]
-    Q3 -->|"No (Heterogeneous Tabular)"| GBDT["Ch 2.2 + 2.4: Tuned GBDT (LightGBM / CatBoost / XGBoost) + Calibration"]
+    Q2 -->|"Yes"| HYB["Ch 2.1 + 2.4: Detrend / Zero-Shot TSFM (Chronos-2) + GBDT on Residuals"]
+    Q2 -->|"No"| Q3{"n <= 50,000, d <= 500 with GPU & Zero-HPO Priority?"}
+    Q3 -->|"Yes"| TFM["Ch 2.2: Tabular Foundation Model (TabPFN-v2) or TabM"]
+    Q3 -->|"No (Large n, Sub-ms CPU SLA, or Monotone Constraints)"| GBDT["Ch 2.2 + 2.4: Tuned GBDT (LightGBM / CatBoost / XGBoost) + Calibration"]
 ```
 
 ---
@@ -137,10 +141,10 @@ if __name__ == "__main__":
 
 ## 5. Part II Chapter Map
 
-1. **[Chapter 2.1: Linear Models, Convex Optimization & Regularization](01-linear-models-optimization-and-regularization.md)** — Geometric OLS projections, normal equations vs. QR/SVD numerical stability, Ridge ($L_2$), Lasso ($L_1$ subgradients and soft-thresholding exact sparsity), Elastic Net, Logistic/Softmax GLMs, and convex optimization (Lipschitz smoothness, strong convexity, GD, Mini-batch SGD, Momentum, Nesterov, L-BFGS, FISTA).
-2. **[Chapter 2.2: Decision Trees, Random Forests & Gradient Boosting](02-trees-ensembles-and-gradient-boosting.md)** — CART splitting criteria & cost-complexity pruning, Bagging & Random Forest variance correlation floor $\rho\sigma^2 + \frac{1-\rho}{B}\sigma^2$, OOB & permutation vs. MDI feature importance, second-order Newton Taylor expansion in XGBoost ($w_j^* = -G_j/(H_j+\lambda)$), LightGBM histograms/leaf-wise growth, CatBoost ordered target encoding, stacking, and why GBDTs remain SOTA on heterogeneous tabular data.
-3. **[Chapter 2.3: Kernels, Neighbors, Probabilistic Models & Unsupervised Learning](03-kernels-neighbors-probabilistic-and-unsupervised.md)** — High-dimensional distance concentration, $K$-NN, log-space Naive Bayes with Laplace smoothing, primal/dual soft-margin SVMs & Mercer kernels, $K$-Means++, Hierarchical & DBSCAN/HDBSCAN clustering, SVD-PCA, t-SNE vs. UMAP failure modes, Isolation Forests, and Matrix Factorization.
-4. **[Chapter 2.4: Evaluation, Calibration, Algorithmic Fairness & Time Series](04-evaluation-calibration-fairness-and-time-series.md)** — Imbalanced classification metrics (ROC-AUC vs. PR-AUC, $F_\beta$, MCC, cost-sensitive thresholding), proper scoring rules, reliability diagrams & Platt/Isotonic calibration, Stratified/Group/Nested/Purged Walk-Forward CV, forecasting stationarity & MASE/sMAPE, and the Chouldechova-Kleinberg fairness impossibility theorem.
+1. **[Chapter 2.1: Linear Models, Convex Optimization & Regularization](01-linear-models-optimization-and-regularization.md)** — Geometric OLS projections, normal equations vs. QR/SVD/LSQR stability, Ridge ($L_2$) vs. Lasso ($L_1$ cross-polytope subgradients & soft-thresholding), `scikit-learn` $\alpha$-scaling traps, Elastic Net, Logistic/Softmax GLMs, and convex optimization (Polyak Heavy-Ball vs. Nesterov NAG, Armijo Newton-IRLS, L-BFGS, restarted FISTA).
+2. **[Chapter 2.2: Decision Trees, Random Forests & Gradient Boosting](02-trees-ensembles-and-gradient-boosting.md)** — CART splitting & cost-complexity pruning, Random Forest variance floor $\rho\sigma^2 + \frac{1-\rho}{B}\sigma^2$ & i.i.d.-only OOB caveats, permutation/TreeSHAP vs. MDI, second-order Newton steps in XGBoost ($w_j^* = -G_j/(H_j+\lambda)$), LightGBM histograms, CatBoost $2^D$ oblivious trees, and the 2026 tabular frontier (`TabPFN-v2`, `TabICL`, `TabM` vs. GBDTs).
+3. **[Chapter 2.3: Kernels, Neighbors, Probabilistic Models & Unsupervised Learning](03-kernels-neighbors-probabilistic-and-unsupervised.md)** — High-dimensional distance concentration, $K$-NN, log-space Naive Bayes, Soft-Margin SVMs, Mercer kernels & Random Fourier Features, Gaussian Processes ($\mathcal{O}(n^3)$ posterior uncertainty), $K$-Means++, GMM & Expectation-Maximization (ELBO precursor), HDBSCAN, SVD-PCA, t-SNE vs. UMAP, Isolation Forests, and biased ALS Matrix Factorization.
+4. **[Chapter 2.4: Evaluation, Calibration, Algorithmic Fairness & Time Series](04-evaluation-calibration-fairness-and-time-series.md)** — Imbalanced metrics (PR-AUC vs. ROC-AUC, MCC, $\tau^*$), Platt/Isotonic calibration, Conformal Prediction (Split, CQR, APS), Purged/Embargoed Walk-Forward CV, right-censored Cox/GBDT survival analysis, Time-Series Foundation Models (`Chronos-2`, `TimesFM`, `Moirai`), Bayesian HPO (`TPE` & `ASHA`), and Chouldechova's fairness impossibility theorem.
 
 ---
 

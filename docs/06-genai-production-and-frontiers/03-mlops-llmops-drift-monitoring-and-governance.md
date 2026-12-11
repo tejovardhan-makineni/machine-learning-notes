@@ -1,4 +1,4 @@
-# MLOps, LLMOps, Drift Monitoring & Governance
+# Chapter 6.3: MLOps, LLMOps, Drift Monitoring & Governance
 
 Offline validation metrics represent an optimistic upper bound measured on stationary historical snapshots.
 Once exposed to live production traffic, predictive and generative systems face **online/offline training-serving skew**, **covariate and concept drift**, **silent upstream schema breakages**, and **strict regulatory audit obligations**.
@@ -39,10 +39,10 @@ Automated promotion gates block advancement across `Staging -> Shadow -> Canary 
 
 | Deployment Pattern | Traffic Routing Mechanics | Live User Blast Radius | Primary Signal Validated | Optimal Production Scenario |
 | :--- | :--- | :--- | :--- | :--- |
-| **Shadow (Dark Launch)** | Async mirror of live requests to $M_{\mathrm{new}}$; serve only $M_{\mathrm{prod}}$ | **Zero** ($0\%$ user impact) | `p99` latency, OOM/error rates, prediction distribution parity | Validating new serving engines, quantized weights, or feature pipelines |
+| **Shadow (Dark Launch)** | Async mirror of live requests to $f_{\mathrm{new}}$; serve only $f_{\mathrm{prod}}$ | **Zero** ($0\%$ user impact) | `p99` latency, OOM/error rates, prediction distribution parity | Validating new serving engines, quantized weights, or feature pipelines |
 | **Canary Rollout** | Progressive shift: $1\% \to 5\% \to 25\% \to 100\%$ with auto-abort | Strictly bounded ($1\text{–}5\%$) | Business KPIs, guardrail blocks, user retry/escalation spikes | Standard model weight, prompt, and agent upgrades |
 | **Blue-Green Cutover** | Dual warm stacks (`Blue` live, `Green` standby); atomic router flip | Instant rollback (`< 5 s`) | Full-load cluster stability without cold-cache penalties | Major embedding-model upgrades requiring full vector-index swaps |
-| **Team-Draft Interleaving** | Blends ranked items from $M_A$ and $M_B$ inside one unified user slate | Shared session exposure | Direct click preference at **$10\text{–}50\times$ higher statistical power** | Search engines, RAG rerankers, recommender ranking models |
+| **Team-Draft Interleaving** | Blends ranked items from $f_A$ and $f_B$ inside one unified user slate | Shared session exposure | Direct click preference at **$10\text{–}50\times$ higher statistical power** | Search engines, RAG rerankers, recommender ranking models |
 | **Multi-Armed Bandits** | Online Thompson Sampling / UCB shifts traffic dynamically to winners | Sub-linear cumulative regret | Immediate short-horizon reward (CTR, conversion, fast feedback) | Short-lived campaigns or adaptive prompt/model routing |
 
 ---
@@ -64,10 +64,10 @@ Factoring the joint data distribution as $P(X, Y) = P(Y \mid X) P(X) = P(X \mid 
 ### Core Statistical Drift Estimators
 
 - **Population Stability Index (PSI)**:
-  Symmetric quantile-binned Kullback-Leibler divergence comparing reference bin proportions $p_i$ against live window proportions $q_i$ across $B$ buckets (stabilized by Laplace floor $\epsilon = 10^{-6}$):
+  Symmetric quantile-binned Kullback-Leibler (Jeffreys) divergence comparing reference bin proportions $p_i$ against live window proportions $q_i$ across $M$ deduplicated quantile buckets (stabilized by Laplace floor $\epsilon = 10^{-6}$, collapsing tied zero-inflated quantiles cleanly so degenerate empty bins never trigger false alarms):
 
 $$
-\mathrm{PSI}(p, q) = \sum_{i=1}^{B} (p_i - q_i) \ln\!\left(\frac{p_i}{q_i}\right)
+\mathrm{PSI}(p, q) = \sum_{i=1}^{M} (p_i - q_i) \ln\!\left(\frac{p_i}{q_i}\right)
 $$
 
   *Action Thresholds*:
@@ -80,10 +80,10 @@ $$
   Apply **Benjamini-Hochberg False Discovery Rate (FDR)** control across $d$ monitored features to prevent false-alarm fatigue.
 - **Maximum Mean Discrepancy (MMD) on High-Dimensional Embeddings**:
   Essential for **unstructured text prompts, RAG queries, and images** where scalar binning fails.
-  Using an RBF kernel $k(u, v) = \exp(-\|u - v\|_2^2 / 2\sigma^2)$ over reference vectors $\{x_i\}_{i=1}^m$ and live vectors $\{y_j\}_{j=1}^n$:
+  Using an RBF kernel $k(\mathbf{u}, \mathbf{v}) = \exp(-\|\mathbf{u} - \mathbf{v}\|_2^2 / 2\sigma^2)$ calibrated via the **median heuristic** $\sigma = \mathrm{median}(\|\mathbf{z}_i - \mathbf{z}_j\|_2)$ over reference vectors $\{\mathbf{x}_i\}_{i=1}^m$ and live vectors $\{\mathbf{y}_j\}_{j=1}^n$, paired with a fast Gram-matrix permutation test for exact finite-sample $p$-values:
 
 $$
-\widehat{\mathrm{MMD}}^2_u(\mathcal{P}, \mathcal{Q}) = \frac{1}{m(m-1)}\sum_{i \neq i'} k(x_i, x_{i'}) + \frac{1}{n(n-1)}\sum_{j \neq j'} k(y_j, y_{j'}) - \frac{2}{mn}\sum_{i=1}^{m}\sum_{j=1}^{n} k(x_i, y_j)
+\widehat{\mathrm{MMD}}^2_u(\mathcal{P}, \mathcal{Q}) = \frac{1}{m(m-1)}\sum_{i \neq i'} k(\mathbf{x}_i, \mathbf{x}_{i'}) + \frac{1}{n(n-1)}\sum_{j \neq j'} k(\mathbf{y}_j, \mathbf{y}_{j'}) - \frac{2}{mn}\sum_{i=1}^{m}\sum_{j=1}^{n} k(\mathbf{x}_i, \mathbf{y}_j)
 $$
 
 ---
@@ -136,7 +136,10 @@ flowchart TD
 ```python
 from __future__ import annotations
 
+from bisect import bisect_right
 import math
+import random
+from statistics import median
 from typing import Sequence
 
 
@@ -146,20 +149,39 @@ def population_stability_index(
     bins: int = 10,
     eps: float = 1e-6,
 ) -> float:
-    """Computes quantile-binned Population Stability Index (PSI < 0.1 stable, > 0.25 severe drift)."""
+    """Tie-safe quantile-binned Population Stability Index across M deduplicated bins."""
     if len(reference) < bins or len(current) == 0:
         raise ValueError("Reference must contain at least `bins` items and current must be non-empty.")
     ref_sorted = sorted(reference)
     n_ref, n_cur = len(ref_sorted), len(current)
-    cutpoints = [ref_sorted[int(n_ref * b / bins)] for b in range(1, bins)]
+    unique_vals = sorted(set(ref_sorted))
+
+    if len(unique_vals) == 1:
+        v0 = unique_vals[0]
+        cur_match = sum(1 for x in current if x == v0)
+        if cur_match == n_cur:
+            return 0.0
+        p0, p1 = 1.0 - eps, eps
+        q0 = max(cur_match / n_cur, eps)
+        q1 = max((n_cur - cur_match) / n_cur, eps)
+        return (p0 - q0) * math.log(p0 / q0) + (p1 - q1) * math.log(p1 / q1)
+
+    if len(unique_vals) == 2:
+        # Explicit 2-value midpoint split prevents binary/skewed {0, 1} cutpoints from collapsing
+        cutpoints = [0.5 * (unique_vals[0] + unique_vals[1])]
+    else:
+        raw_cutpoints = [ref_sorted[int(n_ref * m / bins)] for m in range(1, bins)]
+        # Deduplicate tied quantiles and drop cutpoints equal to min(reference) so bin 0 (< c_0) is non-empty
+        cutpoints = sorted({c for c in raw_cutpoints if c > unique_vals[0]})
+        if not cutpoints:
+            cutpoints = [0.5 * (unique_vals[0] + unique_vals[1])]
+
+    n_eff_bins = len(cutpoints) + 1
 
     def _histogram(samples: Sequence[float]) -> list[int]:
-        hist = [0] * bins
+        hist = [0] * n_eff_bins
         for x in samples:
-            b_idx = 0
-            while b_idx < len(cutpoints) and x > cutpoints[b_idx]:
-                b_idx += 1
-            hist[b_idx] += 1
+            hist[bisect_right(cutpoints, x)] += 1
         return hist
 
     ref_hist = _histogram(ref_sorted)
@@ -191,30 +213,74 @@ def ks_two_sample(reference: Sequence[float], current: Sequence[float]) -> tuple
 
     n_eff = math.sqrt((na * nb) / (na + nb))
     lam = (n_eff + 0.12 + 0.11 / n_eff) * d_stat
-    p_value = min(1.0, max(0.0, 2.0 * sum(((-1) ** (k - 1)) * math.exp(-2.0 * (k**2) * (lam**2)) for k in range(1, 30))))
+    if lam < 0.15:
+        return d_stat, 1.0
+    p_value = min(
+        1.0,
+        max(0.0, 2.0 * sum(((-1) ** (k - 1)) * math.exp(-2.0 * (k**2) * (lam**2)) for k in range(1, 30))),
+    )
     return d_stat, p_value
 
 
 def embedding_rbf_mmd2(
     ref_vecs: Sequence[Sequence[float]],
     cur_vecs: Sequence[Sequence[float]],
-    sigma: float = 1.0,
-) -> float:
-    """Unbiased squared RBF-kernel Maximum Mean Discrepancy (MMD^2) for prompt/document embeddings."""
+    sigma: float | None = None,
+    n_perm: int = 200,
+    seed: int = 42,
+) -> tuple[float, float]:
+    """Unbiased RBF-kernel MMD^2 with median-heuristic bandwidth and Gram-matrix permutation p-value."""
     m, n = len(ref_vecs), len(cur_vecs)
     if m < 2 or n < 2:
         raise ValueError("At least 2 vectors per window required for unbiased MMD^2.")
+
+    pooled = list(ref_vecs) + list(cur_vecs)
+    total = m + n
+    sq_dists = [[0.0] * total for _ in range(total)]
+    pairwise_l2: list[float] = []
+    for i in range(total):
+        zi = pooled[i]
+        for j in range(i + 1, total):
+            d2 = sum((a - b) ** 2 for a, b in zip(zi, pooled[j]))
+            sq_dists[i][j] = sq_dists[j][i] = d2
+            if d2 > 0.0:
+                pairwise_l2.append(math.sqrt(d2))
+
+    if sigma is None:
+        med = median(pairwise_l2) if pairwise_l2 else 1.0
+        sigma = med if med > 1e-12 else 1.0
     inv_2sig2 = 1.0 / (2.0 * sigma * sigma)
 
-    def _rbf(u: Sequence[float], v: Sequence[float]) -> float:
-        return math.exp(-inv_2sig2 * sum((ui - vi) ** 2 for ui, vi in zip(u, v)))
+    # Zero-diagonal off-diagonal RBF Gram matrix allows O(N^2) permutation reuse via total_sum invariance
+    gram = [[0.0] * total for _ in range(total)]
+    total_off_diag = 0.0
+    for i in range(total):
+        for j in range(i + 1, total):
+            k_val = math.exp(-inv_2sig2 * sq_dists[i][j])
+            gram[i][j] = gram[j][i] = k_val
+            total_off_diag += 2.0 * k_val
 
-    xx = sum(_rbf(ref_vecs[i], ref_vecs[j]) for i in range(m) for j in range(m) if i != j) / (m * (m - 1))
-    yy = sum(_rbf(cur_vecs[i], cur_vecs[j]) for i in range(n) for j in range(n) if i != j) / (n * (n - 1))
-    xy = sum(_rbf(u, v) for u in ref_vecs for v in cur_vecs) / (m * n)
-    return xx + yy - 2.0 * xy
+    def _mmd2_from_partition(indices: list[int]) -> float:
+        ref_idx, cur_idx = indices[:m], indices[m:]
+        s_xx = sum(gram[i][j] for i in ref_idx for j in ref_idx)
+        s_yy = sum(gram[i][j] for i in cur_idx for j in cur_idx)
+        s_xy = 0.5 * (total_off_diag - s_xx - s_yy)
+        return s_xx / (m * (m - 1)) + s_yy / (n * (n - 1)) - 2.0 * s_xy / (m * n)
+
+    base_order = list(range(total))
+    mmd2_obs = _mmd2_from_partition(base_order)
+
+    rng = random.Random(seed)
+    perm_order = base_order[:]
+    exceed_count = 1  # Phipson-Smyth +1 continuity correction
+    for _ in range(n_perm):
+        rng.shuffle(perm_order)
+        if _mmd2_from_partition(perm_order) >= mmd2_obs:
+            exceed_count += 1
+
+    return mmd2_obs, exceed_count / (n_perm + 1)
 ```
 
 ---
 
-**Previous:** [Chapter 6.2: Diffusion, Flow Matching, Multimodal & World Models](./02-diffusion-flow-matching-multimodal-and-world-models.md) | **Part Index:** [Part VI Overview](../06-genai-production-and-frontiers/README.md) | **Next:** [Part VII: Math & Complexity Cheatsheet](../07-reference/math-and-complexity-cheatsheet.md)
+**Previous:** [Chapter 6.2: Multimodal Foundation Models — VLMs, Speech, VLA & World Models](./02-multimodal-foundation-models-voice-vla-and-world-models.md) | **Part Index:** [Part VI Overview](./README.md) | **Next:** [Part VII: Quick Reference & Companion Lab Map](../07-reference/README.md)

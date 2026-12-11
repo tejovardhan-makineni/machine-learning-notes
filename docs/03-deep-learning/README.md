@@ -23,7 +23,8 @@ Depth confers exponential representational efficiency over shallow wide networks
 flowchart LR
     A["3.1 Autodiff & Optimization"] -->|"VJP Adjoints + AdamW / Muon"| B["3.2 Stability, Norm & Precision"]
     B -->|"Residual Highways + BF16 / FP8"| C["3.3 Spatial, Sequential & Latent Priors"]
-    C -->|"Tokenization, Attention & Scaling"| D["Part IV: Transformers & LLMs"]
+    C -->|"Message Passing & E(3) Symmetry"| D["3.4 GNNs & Geometric DL"]
+    D -->|"Tokenization, Attention & Scaling"| E["Part IV: Transformers & LLMs"]
 ```
 
 ---
@@ -39,8 +40,8 @@ Stronger geometric priors shrink hypothesis variance and parameter count at the 
 | **MLP** (Dense) | Unstructured vector $\mathbb{R}^d$ | None (arbitrary affine mixing) | Global immediately ($O(1)$ depth) | Time: $O(d_{\mathrm{in}} d_{\mathrm{out}})$ / Space: $O(d_{\mathrm{in}} d_{\mathrm{out}})$ | Tabular embeddings, channel-mixing FFNs (`SwiGLU`); overfits high-D grids without priors |
 | **CNN** | Euclidean grid $\mathbb{Z}^2, \mathbb{Z}^3$ | Translation group $\mathbb{T}(n)$ equivariant | Strict spatial locality ($K \times K$); grows linearly or exponentially (dilated) | Time: $O(H W K^2 C_{\mathrm{in}} C_{\mathrm{out}})$ / Space: $O(H W C_{\mathrm{out}})$ | Vision, medical volumes, spectrograms; weak on long-range non-local dependencies |
 | **RNN / LSTM** | Ordered 1D sequence $\mathbb{Z}_{\ge 0}$ | Time-shift stationarity (causal recurrence) | Sequential Markov state $\mathbf{h}_t$; effective horizon bounded by Jacobian decay | Time: $O(L d^2)$ sequential / Space: $O(L d)$ train, $O(d)$ infer | Streaming low-memory time series, control loops; non-parallelizable across time $L$ |
-| **SSM / Mamba** | Continuous/discretized 1D signal | LTI shift invariance (`S4`) or input-selective state dynamics | Global causal receptive field compressed into state $\mathbf{h}_t \in \mathbb{R}^{N \times d}$ | Time: $O(L N d)$ parallel scan / Space: $O(N d)$ infer | Ultra-long sequences (genomics, audio, hybrid LLMs); fixed state size bottlenecks exact recall |
-| **Graph Neural Net** | Graph $\mathcal{G} = (\mathcal{V}, \mathcal{E})$ | Node permutation group $\Sigma_{\|\mathcal{V}\|}$ equivariant | $1$-hop neighborhood message passing per layer ($k$-hop at depth $k$) | Time: $O(\|\mathcal{E}\| d + \|\mathcal{V}\| d^2)$ / Space: $O(\|\mathcal{V}\| d)$ | Molecules, recommender graphs, 3D meshes, PDEs; suffers over-smoothing & over-squashing |
+| **SSM / Mamba** | Continuous/discretized 1D signal | LTI shift invariance (`S4`) or input-selective state dynamics | Global causal receptive field compressed into state $\mathbf{h}_t \in \mathbb{R}^{d_{\mathrm{state}} \times d}$ | Time: $O(L d_{\mathrm{state}} d)$ parallel scan / Space: $O(d_{\mathrm{state}} d)$ infer | Ultra-long sequences (genomics, audio, hybrid LLMs); fixed state size bottlenecks exact recall |
+| **Graph Neural Net** | Graph $\mathcal{G} = (\mathcal{V}, \mathcal{E})$ | Node permutation group $\Sigma_{\lvert \mathcal{V} \rvert}$ (plus $E(3)/SE(3)$ in 3D) | $1$-hop neighborhood message passing per layer ($k$-hop at depth $k$) | Time: $O(\lvert \mathcal{E} \rvert d + \lvert \mathcal{V} \rvert d^2)$ / Space: $O(\lvert \mathcal{V} \rvert d)$ | Molecules, recommender graphs, 3D meshes, PDEs; suffers over-smoothing & over-squashing |
 | **Transformer** | Set of tokens (order via `RoPE`/PE) | Permutation group $\Sigma_L$ equivariant (prior to positional encoding) | Global all-to-all pairwise token interaction in $O(1)$ graph path length | Time: $O(L^2 d + L d^2)$ / Space: $O(L d)$ with `FlashAttention` | Natural language, code, multimodal tokens; quadratic $O(L^2)$ prefill cost at ultra-long context |
 
 ---
@@ -52,20 +53,26 @@ Part III develops modern deep learning from first principles of computational gr
 ### [Chapter 3.1 — Automatic Differentiation, Backpropagation & Optimization Dynamics](./01-autodiff-backprop-and-optimization-dynamics.md)
 * Computational graphs: forward-mode AD (Jacobian-Vector Products, $O(d_{\mathrm{in}})$ passes) versus reverse-mode AD / backpropagation (Vector-Jacobian Products, $O(d_{\mathrm{out}}) = O(1)$ pass for scalar loss—why billion-parameter training scales).
 * Activation functions (`ReLU`, `GELU`, `SiLU`/`Swish`, `SwiGLU`): dead ReLUs, saturation regimes, smoothness, and bilinear gating.
-* Exact variance-preserving initialization derivations: **Xavier/Glorot** ($\mathrm{Var}(W) = \frac{2}{n_{\mathrm{in}} + n_{\mathrm{out}}}$) and **Kaiming/He** ($\mathrm{Var}(W) = \frac{2}{n_{\mathrm{in}}}$ for rectified nonlinearities).
-* Deep optimization dynamics: ill-conditioned Hessians, high-dimensional saddle points, Momentum, RMSProp, **Adam vs. AdamW** (exact proof of decoupled weight decay inequivalence under adaptive preconditioning), second-order matrix preconditioners (**Shampoo** & **Muon**), and learning-rate schedules (Warmup, Cosine, **WSD**).
+* Exact variance-preserving initialization derivations (**Xavier/Glorot** $\mathrm{Var}(W) = \frac{2}{n_{\mathrm{in}} + n_{\mathrm{out}}}$ and **Kaiming/He** $\mathrm{Var}(W) = \frac{2}{n_{\mathrm{in}}}$) plus **Maximal Update Parameterization ($\mu\text{P}$)** for zero-shot hyperparameter transfer across width scales.
+* Deep optimization dynamics: ill-conditioned Hessians, high-dimensional saddle points, Momentum, RMSProp, **Adam vs. AdamW** (exact proof of decoupled weight decay inequivalence under adaptive preconditioning), second-order matrix preconditioners (**Shampoo** & Frobenius-normalized **Muon**), and learning-rate schedules (Warmup, Cosine, **WSD**).
 
 ### [Chapter 3.2 — Normalization, Regularization & Training Stability](./02-normalization-regularization-and-training-stability.md)
-* Multiplicative Jacobian pathologies ($\prod_{k=l}^{L-1} \mathbf{J}_k$) and why **Residual Connections** ($\mathbf{x}_{l+1} = \mathbf{x}_l + \mathcal{F}(\mathbf{x}_l)$) construct an additive identity gradient highway.
-* Normalization taxonomy & tensor-axis comparison (`BatchNorm` train/eval & small-batch pitfalls, `LayerNorm`, **RMSNorm**, `GroupNorm`), **Pre-Norm vs. Post-Norm** depth stability, and **QK-Norm**.
-* Regularization & numerical precision: Dropout, Weight Decay, Label Smoothing, Mixup/CutMix, Stochastic Depth, Global $L_2$ Gradient Clipping, and reduced-precision formats (`FP32`, `FP16` with dynamic loss scaling, `BF16`, and `FP8` `E4M3`/`E5M2`).
+* Multiplicative Jacobian pathologies ($\mathbf{J}_l^\top \mathbf{J}_{l+1}^\top \cdots \mathbf{J}_{L-1}^\top$) and why **Residual Connections** ($\mathbf{x}_{l+1} = \mathbf{x}_l + \mathcal{F}(\mathbf{x}_l)$) construct an additive identity gradient highway.
+* Normalization taxonomy & tensor-axis comparison (`BatchNorm` train/eval & small-batch pitfalls, `LayerNorm`, **RMSNorm**, `GroupNorm`), **Pre-Norm vs. Post-Norm** depth stability, and `RoPE`-compatible **QK-Norm** logit bounds.
+* Regularization, numerical precision & compiler fusion: Dropout, Weight Decay, Label Smoothing, Mixup/CutMix, Stochastic Depth, Global $L_2$ Gradient Clipping, reduced-precision formats (`FP32`, `FP16`, `BF16`, `FP8` `E4M3`/`E5M2`), and **Hardware-Aware Compilation (`torch.compile` / `TorchInductor` SRAM fusion)**.
 * A battle-tested **Deep Learning Debugging Playbook**: Step-0 loss checks, the 1-batch overfit diagnostic, gradient-to-weight norm telemetry, and an automated `NaN` triage workflow.
 
 ### [Chapter 3.3 — CNNs, Sequence Models & Latent Generative Models](./03-cnns-sequence-models-and-latent-generative-models.md)
 * Convolutional architectures: translation equivariance, exact receptive field recurrences, stride/dilation/padding arithmetic, depthwise-separable FLOP reduction ($1/K^2 + 1/C_{\mathrm{out}}$), and modern ConvNet evolution (`ResNet` $\to$ `ConvNeXt`).
-* Sequence models before and alongside attention: RNN BPTT spectral decay, `LSTM` additive cell highways, `GRU` gating, and linear/selective State-Space Models (`S4` & `Mamba` $O(L)$ parallel associative scan).
-* Self-supervised contrastive representation learning (**InfoNCE** objective, `SimCLR`, `CLIP` multimodal alignment).
-* Latent generative models: full **Variational Autoencoder (VAE)** ELBO derivation, the reparameterization trick ($\mathbf{z} = \boldsymbol{\mu} + \boldsymbol{\sigma} \odot \boldsymbol{\epsilon}$), posterior collapse mitigation, and GAN minimax versus Wasserstein-1 (`WGAN-GP`) optimal transport intuition.
+* Sequence models before and alongside attention: RNN BPTT spectral decay, `LSTM` additive cell highways, `GRU` gating, ZOH-discretized State-Space Models (`S4`, `Mamba`), and **`Mamba-2` State-Space Duality (SSD)**.
+* Self-supervised representation learning: contrastive **InfoNCE** (`SimCLR`, `CLIP`), pairwise sigmoid **`SigLIP`**, **Masked Autoencoders (`MAE`)**, and latent self-distillation (**`DINOv2` / `I-JEPA`**).
+* Latent generative models: full **Variational Autoencoder (VAE)** ELBO derivation, the reparameterization trick ($\mathbf{z} = \boldsymbol{\mu} + \boldsymbol{\sigma} \odot \boldsymbol{\epsilon}$), posterior collapse mitigation, `WGAN-GP` optimal transport, and the hierarchical Markov bridge to Denoising Diffusion and Flow Matching.
+
+### [Chapter 3.4 — Graph Neural Networks & Geometric Deep Learning](./04-graph-neural-networks-and-geometric-dl.md)
+* Permutation invariance versus permutation equivariance on graphs $\mathcal{G} = (\mathcal{V}, \mathcal{E})$, and the unified **Message-Passing Neural Network (MPNN)** paradigm.
+* Core graph operators & expressivity: normalized spectral/spatial **GCN**, inductive **`GraphSAGE`** neighbor sampling for billion-edge topologies, dynamic **Graph Attention (`GATv2`)**, and the **1-Weisfeiler-Leman (1-WL)** isomorphism boundary.
+* **$E(3)$ / $SE(3)$ Equivariant Geometric Message Passing (`EGNN`)**: updating 3D atomic/mesh coordinates via relative displacement vectors invariant to rigid rotations and translations.
+* Deep GNN pathologies & production pitfalls: **over-smoothing** (exponential Dirichlet energy collapse), **over-squashing** across negatively curved graph bottlenecks, graph rewiring / Graph Transformers, and temporal neighborhood leakage.
 
 ---
 
@@ -75,6 +82,7 @@ When choosing between the inductive biases of Part III, classical tabular baseli
 
 * **Small-to-medium heterogeneous tabular datasets ($N \le 10^6$ rows)**: Gradient-boosted decision trees (`XGBoost`/`LightGBM`) remain strong baselines due to axis-aligned splitting over irregular feature scales; pair MLPs with periodic numerical embeddings and `AdamW` when differentiable joint training is required.
 * **Sample-constrained spatial or streaming sensor tasks**: Translation-equivariant modern ConvNets (`ConvNeXt`) and constant-memory State-Space Models (`Mamba`) converge faster and deploy at lower edge latency than unpretrained attention backbones.
+* **Relational topologies, molecular structures, and 3D physical simulations**: Inductive message-passing networks (`GraphSAGE`, `GATv2`) and $E(3)$-equivariant geometric architectures (`EGNN`) respect permutation and rigid-body Euclidean symmetries directly without data-augmentation explosion.
 * **Web-scale multimodal, code, and reasoning corpora ($10^{10}\text{--}10^{13}+$ tokens)**: Every mathematical building block established in Part III—reverse-mode VJP checkpointing, `SwiGLU`, `AdamW` / `Muon`, `WSD` schedules, `Pre-RMSNorm`, `QK-Norm`, `BF16`/`FP8` mixed precision, and contrastive `InfoNCE`—serves directly as the foundational substrate of **Transformers, Hybrid RAG, and Post-Trained Reasoning LLMs** in [Part IV](../04-transformers-and-llms/README.md).
 
 ---

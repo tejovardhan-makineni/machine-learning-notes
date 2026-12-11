@@ -1,7 +1,7 @@
-# Technical Glossary & Landmark Research Reading List
+# Reference 7.3: Technical Glossary & Landmark Research Reading List
 
 This closing reference pairs a crisp **A–Z engineering glossary** (52 high-signal terms across statistical learning, deep optimization, GPU inference, and autonomous agents)
-with a curated **38-paper foundational and frontier research reading list** organized across Parts I–VI of the handbook.
+with a curated **48-entry foundational and frontier research reading list** organized across Parts I–VI of the handbook.
 
 ---
 
@@ -10,7 +10,7 @@ with a curated **38-paper foundational and frontier research reading list** orga
 ### A – C
 
 - **Activation Checkpointing (Gradient Checkpointing)**
-  Discards intermediate layer activations during forward passes and recomputes them during backpropagation ($+33\%$ FLOPs), shrinking activation VRAM from $O(L \cdot \text{ops})$ to $O(L)$.
+  Discards intermediate intra-layer activations during forward passes and recomputes them during backpropagation ($+33\%$ forward FLOPs): standard **layer-boundary checkpointing** reduces activation VRAM across $N_{\mathrm{layers}}$ blocks from $O(N_{\mathrm{layers}} \cdot K_{\mathrm{ops}})$ to $O(N_{\mathrm{layers}})$, while **$\sqrt{N_{\mathrm{layers}}}$-segment checkpointing** shrinks peak memory sublinearly to $O(\sqrt{N_{\mathrm{layers}}})$.
 - **`adaLN-Zero` (Adaptive LayerNorm-Zero)**
   Conditioning mechanism in Diffusion Transformers (`DiT`) regressing scale, shift, and zero-initialized residual gates so every block begins training as an exact identity mapping.
 - **Agent-Computer Interface (ACI)**
@@ -84,7 +84,7 @@ with a curated **38-paper foundational and frontier research reading list** orga
 - **PagedAttention**
   Virtual-memory KV allocator mapping logical sequence positions to non-contiguous fixed-size physical HBM blocks, cutting KV memory fragmentation below $4\%$.
 - **`pass@k` vs. `pass^k`**
-  `pass@k` measures whether *at least one* of $k$ trials succeeds (search/discovery); `pass^k` measures whether *all $k$* trials succeed $(c/n)^k$ (customer-facing production consistency).
+  Given $c$ successes across $n$ independent trials ($1 \le k \le n$), `pass@k` $= 1 - \binom{n-c}{k}/\binom{n}{k}$ estimates whether *at least one* of $k$ trials succeeds (verifier-filtered discovery), whereas **`pass^k`** estimates population consistency $p^k$ (whether *all $k$* trials succeed) via the exact minimum-variance unbiased hypergeometric estimator $\widehat{\mathrm{pass}^k} = \binom{c}{k}/\binom{n}{k}$.
 - **Point-in-Time (`AS OF`) Join**
   Temporal feature-store join restricting training features for event $(e_i, t_i)$ strictly to records observed at $t_{\mathrm{feature}} \le t_i$, eliminating target leakage and training-serving skew.
 - **Population Stability Index (PSI)**
@@ -127,7 +127,7 @@ with a curated **38-paper foundational and frontier research reading list** orga
 
 ## 2. Foundational & Frontier Research Papers Reading List
 
-### Parts I & II — Classical ML, Ensembles, Calibration & Interpretability
+### Parts I & II — Classical ML, Ensembles, Calibration & Tabular Foundations
 
 1. **Random Forests** — Breiman (2001) | [DOI:10.1023/A:1010933404324](https://doi.org/10.1023/A:1010933404324)
    *Takeaway*: Proves feature-subsampled bagging decorrelates deep trees to slash variance without inflating bias.
@@ -141,83 +141,103 @@ with a curated **38-paper foundational and frontier research reading list** orga
    *Takeaway*: Unifies local model explanations under axiomatic Shapley values, laying the groundwork for exact `TreeSHAP`.
 6. **On Calibration of Modern Neural Networks** — Guo et al. (2017) | [arXiv:1706.04599](https://arxiv.org/abs/1706.04599)
    *Takeaway*: Shows modern deep classifiers exhibit severe confidence miscalibration (`ECE`) curable via single-scalar Temperature Scaling.
+7. **Conformalized Quantile Regression (`CQR`)** — Romano, Patterson & Candès (2019) | [arXiv:1905.03222](https://arxiv.org/abs/1905.03222)
+   *Takeaway*: Pairs adaptive heteroscedastic quantile regression with split-conformal calibration for finite-sample $\ge 1 - \alpha$ coverage guarantees.
+8. **Accurate Predictions on Small Data with a Tabular Foundation Model (`TabPFN-v2`)** — Hollmann et al. (*Nature*, 2025) | [DOI:10.1038/s41586-024-08328-6](https://doi.org/10.1038/s41586-024-08328-6)
+   *Takeaway*: Demonstrates synthetic-prior in-context Transformers match or outperform tuned GBDTs on small-to-medium ($\le 10\text{k}$ row) tabular benchmarks in one forward pass.
 
-### Part III — Deep Learning Architectures, Optimization & Distributed Training
+### Part III — Deep Learning Architectures, SSMs, Optimization & Contrastive Learning
 
-7. **Deep Residual Learning for Image Recognition (`ResNet`)** — He et al. (2015) | [arXiv:1512.03385](https://arxiv.org/abs/1512.03385)
+9. **Deep Residual Learning for Image Recognition (`ResNet`)** — He et al. (2015) | [arXiv:1512.03385](https://arxiv.org/abs/1512.03385)
    *Takeaway*: Additive identity residual paths $y = x + F(x)$ prevent gradient vanishing across arbitrarily deep networks.
-8. **Layer Normalization** — Ba, Kiros & Hinton (2016) | [arXiv:1607.06450](https://arxiv.org/abs/1607.06450)
-   *Takeaway*: Per-token feature normalization eliminates batch-size coupling, stabilizing sequence and Transformer training.
-9. **Decoupled Weight Decay Regularization (`AdamW`)** — Loshchilov & Hutter (2017) | [arXiv:1711.05101](https://arxiv.org/abs/1711.05101)
-   *Takeaway*: Separates weight decay from adaptive second-moment scaling, becoming the universal optimizer for foundation models.
-10. **ZeRO: Memory Optimizations Toward Training Trillion Parameter Models** — Rajbhandari et al. (2019) | [arXiv:1910.02054](https://arxiv.org/abs/1910.02054)
+10. **Layer Normalization** — Ba, Kiros & Hinton (2016) | [arXiv:1607.06450](https://arxiv.org/abs/1607.06450)
+    *Takeaway*: Per-token feature normalization eliminates batch-size coupling, stabilizing sequence and Transformer training.
+11. **Decoupled Weight Decay Regularization (`AdamW`)** — Loshchilov & Hutter (2017) | [arXiv:1711.05101](https://arxiv.org/abs/1711.05101)
+    *Takeaway*: Separates weight decay from adaptive second-moment scaling, becoming the universal optimizer for foundation models.
+12. **ZeRO: Memory Optimizations Toward Training Trillion Parameter Models** — Rajbhandari et al. (2019) | [arXiv:1910.02054](https://arxiv.org/abs/1910.02054)
     *Takeaway*: Shards the $16\Psi$ static training state across data-parallel ranks with minimal collective communication overhead.
-11. **An Image is Worth 16x16 Words (`ViT`)** — Dosovitskiy et al. (2020) | [arXiv:2010.11929](https://arxiv.org/abs/2010.11929)
+13. **An Image is Worth 16x16 Words (`ViT`)** — Dosovitskiy et al. (2020) | [arXiv:2010.11929](https://arxiv.org/abs/2010.11929)
     *Takeaway*: Demonstrates pure patchified Transformers surpass convolutional inductive biases when scaled on large datasets.
-12. **Learning Transferable Visual Models From Natural Language Supervision (`CLIP`)** — Radford et al. (2021) | [arXiv:2103.00020](https://arxiv.org/abs/2103.00020)
-    *Takeaway*: Joint image-text InfoNCE pretraining unlocks zero-shot visual recognition and provides the standard VLM visual encoder.
+14. **Learning Transferable Visual Models From Natural Language Supervision (`CLIP`)** — Radford et al. (2021) | [arXiv:2103.00020](https://arxiv.org/abs/2103.00020)
+    *Takeaway*: Joint image-text InfoNCE pretraining unlocks zero-shot visual recognition and multimodal embedding alignment.
+15. **Sigmoid Loss for Language Image Pre-Training (`SigLIP`)** — Zhai et al. (2023) | [arXiv:2303.15343](https://arxiv.org/abs/2303.15343)
+    *Takeaway*: Replaces global-batch `CLIP` softmax with pairwise sigmoid logistic loss, scaling cleanly across distributed batches to power modern VLMs.
+16. **Transformers are SSMs (`Mamba-2` / Structured State Space Duality)** — Dao & Gu (2024) | [arXiv:2405.21060](https://arxiv.org/abs/2405.21060)
+    *Takeaway*: Proves exact algebraic duality between selective state-space models and semiseparable linear attention, accelerating $O(L)$ Tensor-Core block scans $2\text{–}8\times$.
 
-### Part IV — Transformers, Scaling Laws, RAG & Alignment
+### Part IV — Transformers, Scaling, Alignment, Hybrid RAG & Inference Systems
 
-13. **Attention Is All You Need** — Vaswani et al. (2017) | [arXiv:1706.03762](https://arxiv.org/abs/1706.03762)
+17. **Attention Is All You Need** — Vaswani et al. (2017) | [arXiv:1706.03762](https://arxiv.org/abs/1706.03762)
     *Takeaway*: Replaces sequential recurrence with parallel scaled dot-product Multi-Head Attention, launching LLM scaling.
-14. **RoFormer: Enhanced Transformer with Rotary Position Embedding (`RoPE`)** — Su et al. (2021) | [arXiv:2104.09864](https://arxiv.org/abs/2104.09864)
-    *Takeaway*: Injects relative token distance via complex-plane query/key rotations compatible with KV caching and context extension.
-15. **FlashAttention: Fast and Memory-Efficient Exact Attention with IO-Awareness** — Dao et al. (2022) | [arXiv:2205.14135](https://arxiv.org/abs/2205.14135)
-    *Takeaway*: Tiles exact softmax attention inside SRAM to cut HBM complexity from $O(L^2)$ to $O(L)$ and accelerate training $2\text{–}4\times$.
-16. **Training Compute-Optimal Large Language Models (`Chinchilla`)** — Hoffmann et al. (2022) | [arXiv:2203.15556](https://arxiv.org/abs/2203.15556)
-    *Takeaway*: Fits empirical scaling laws $L(N, D)$ proving token volume $D$ must scale in lockstep with parameter count $N$.
-17. **GQA: Training Generalized Multi-Query Transformer Models** — Ainslie et al. (2023) | [arXiv:2305.13245](https://arxiv.org/abs/2305.13245)
+18. **RoFormer: Enhanced Transformer with Rotary Position Embedding (`RoPE`)** — Su et al. (2021) | [arXiv:2104.09864](https://arxiv.org/abs/2104.09864)
+    *Takeaway*: Injects relative token distance via complex-plane query/key rotations compatible with KV caching.
+19. **`YaRN`: Efficient Context Window Extension of Large Language Models** — Peng et al. (2023) | [arXiv:2309.00071](https://arxiv.org/abs/2309.00071)
+    *Takeaway*: Combines NTK-by-parts frequency ramp interpolation with attention temperature scaling to extend `RoPE` context windows to $128\text{k}+$.
+20. **FlashAttention** — Dao et al. (2022, [arXiv:2205.14135](https://arxiv.org/abs/2205.14135)), **FlashAttention-2** — Dao (2023, [arXiv:2307.08691](https://arxiv.org/abs/2307.08691)) & **FlashAttention-3** — Shah et al. (2024, [arXiv:2407.08608](https://arxiv.org/abs/2407.08608))
+    *Takeaway*: Tiles exact online-softmax attention in SRAM ($O(L)$ HBM) and exploits Hopper warp-specialized TMA/WGMMA + `FP8` asynchrony near peak Tensor-Core TFLOP/s.
+21. **Training Compute-Optimal Large Language Models (`Chinchilla`)** — Hoffmann et al. (2022) | [arXiv:2203.15556](https://arxiv.org/abs/2203.15556)
+    *Takeaway*: Fits empirical scaling laws $L(N, D)$ proving token volume $D$ must scale in lockstep with parameter count $N$ ($D^* \approx 20N$).
+22. **GQA: Training Generalized Multi-Query Transformer Models** — Ainslie et al. (2023) | [arXiv:2305.13245](https://arxiv.org/abs/2305.13245)
     *Takeaway*: Establishes Grouped-Query Attention as the production standard cutting long-context KV-cache VRAM by $4\text{–}8\times$.
-18. **LoRA: Low-Rank Adaptation of Large Language Models** — Hu et al. (2021) | [arXiv:2106.09685](https://arxiv.org/abs/2106.09685)
-    *Takeaway*: Trains rank-decomposed $\Delta W = BA$ adapters at $<1\%$ parameter cost with zero merged-weight inference latency.
-19. **QLoRA: Efficient Finetuning of Quantized LLMs** — Dettmers et al. (2023) | [arXiv:2305.14314](https://arxiv.org/abs/2305.14314)
-    *Takeaway*: Combines `4-bit NF4` weights, double quantization, and paged optimizers to fine-tune 70B models on a single 80GB GPU.
-20. **Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks (`RAG`)** — Lewis et al. (2020) | [arXiv:2005.11401](https://arxiv.org/abs/2005.11401)
-    *Takeaway*: Pairs parametric generators with non-parametric document retrieval for hot-updatable, citation-grounded answers.
-21. **Direct Preference Optimization (`DPO`)** — Rafailov et al. (2023) | [arXiv:2305.18290](https://arxiv.org/abs/2305.18290)
+23. **DeepSeekMoE** — Dai et al. (2024, [arXiv:2401.06066](https://arxiv.org/abs/2401.06066)), **DeepSeek-V2 (`MLA`)** (2024, [arXiv:2405.04434](https://arxiv.org/abs/2405.04434)) & **DeepSeek-V3** (2024, [arXiv:2412.19437](https://arxiv.org/abs/2412.19437))
+    *Takeaway*: Combines fine-grained shared+routed MoE, Multi-Head Latent Attention (`MLA`) low-rank KV compression, auxiliary-loss-free load balancing, and native `FP8` pretraining.
+24. **LoRA: Low-Rank Adaptation of Large Language Models** — Hu et al. (2021) | [arXiv:2106.09685](https://arxiv.org/abs/2106.09685)
+    *Takeaway*: Trains rank-decomposed $\Delta W = \frac{\alpha}{r}BA$ adapters at $<1\%$ parameter cost with zero merged-weight inference latency.
+25. **QLoRA: Efficient Finetuning of Quantized LLMs** — Dettmers et al. (2023) | [arXiv:2305.14314](https://arxiv.org/abs/2305.14314)
+    *Takeaway*: Combines `4-bit NF4` weights, double quantization, and paged optimizers to fine-tune 70B models on a single 48GB–80GB GPU.
+26. **Direct Preference Optimization (`DPO`)** — Rafailov et al. (2023) | [arXiv:2305.18290](https://arxiv.org/abs/2305.18290)
     *Takeaway*: Optimizes RLHF policies analytically via binary cross-entropy over preference pairs without a separate reward model.
-22. **DeepSeekMoE** — Dai et al. (2024, [arXiv:2401.06066](https://arxiv.org/abs/2401.06066)) & **DeepSeek-R1 (`GRPO`)** — DeepSeek-AI (2025, [arXiv:2501.12948](https://arxiv.org/abs/2501.12948))
-    *Takeaway*: Pairs fine-grained MoE routing with critic-free **GRPO** over verifiable rewards to induce emergent self-verification chains.
+27. **DeepSeekMath (`GRPO`)** — Shao et al. (2024, [arXiv:2402.03300](https://arxiv.org/abs/2402.03300)) & **DeepSeek-R1** — DeepSeek-AI (2025, [arXiv:2501.12948](https://arxiv.org/abs/2501.12948))
+    *Takeaway*: Introduces critic-free Group Relative Policy Optimization (`GRPO`) over verifiable math/code rewards to induce emergent self-verification `<think>` chains.
+28. **Hierarchical Navigable Small World Graphs (`HNSW`)** — Malkov & Yashunin (2016) | [arXiv:1603.09320](https://arxiv.org/abs/1603.09320)
+    *Takeaway*: Multi-layer small-world proximity graph delivering sub-millisecond logarithmic-time approximate nearest neighbor vector search.
+29. **Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks (`RAG`)** — Lewis et al. (2020) | [arXiv:2005.11401](https://arxiv.org/abs/2005.11401)
+    *Takeaway*: Pairs parametric generators with non-parametric document retrieval for hot-updatable, citation-grounded answers.
+30. **`ColBERT`: Contextualized Late Interaction over BERT** — Khattab & Zaharia (2020) | [arXiv:2004.12832](https://arxiv.org/abs/2004.12832)
+    *Takeaway*: Retains per-token embeddings scored via `MaxSim` operator to match Cross-Encoder precision at pre-indexable ANN latency.
+31. **Matryoshka Representation Learning (`MRL`)** — Kusupati et al. (2022) | [arXiv:2205.13147](https://arxiv.org/abs/2205.13147)
+    *Takeaway*: Nests multi-granularity information across leading vector prefixes ($d \in \{64, 128, \dots, 1024\}$) for coarse-to-fine ANN retrieval cascades.
+32. **PagedAttention & `vLLM`** — Kwon et al. (2023) | [arXiv:2309.06180](https://arxiv.org/abs/2309.06180)
+    *Takeaway*: Applies OS-style virtual block paging to KV caches, eliminating memory fragmentation and multiplying serving throughput.
+33. **`SGLang` & `RadixAttention`** — Zheng et al. (2023) | [arXiv:2312.07104](https://arxiv.org/abs/2312.07104)
+    *Takeaway*: Automates LRU Radix-tree KV prefix caching and fast FSM-constrained decoding across multi-turn agent programs.
+34. **Fast Inference from Transformers via Speculative Decoding** — Leviathan, Kalman & Matias (2022) | [arXiv:2211.17192](https://arxiv.org/abs/2211.17192)
+    *Takeaway*: Verifies multiple draft tokens in one parallel target forward pass with provably lossless target-distribution sampling.
+35. **GPTQ** — Frantar et al. (2022) | [arXiv:2210.17323](https://arxiv.org/abs/2210.17323)
+    *Takeaway*: Uses second-order inverse-Hessian column error compensation to quantize 70B–175B LLMs cleanly to 4 bits.
+36. **AWQ: Activation-aware Weight Quantization** — Lin et al. (2023) | [arXiv:2306.00978](https://arxiv.org/abs/2306.00978)
+    *Takeaway*: Scales the $1\%$ activation-salient weight channels before 4-bit rounding for robust cross-domain generalization.
+37. **SmoothQuant** — Xiao et al. (2022) | [arXiv:2211.10438](https://arxiv.org/abs/2211.10438)
+    *Takeaway*: Migrates emergent activation outlier scales mathematically into weights to unlock lossless hardware `W8A8` GEMMs.
 
 ### Part V — Agentic AI, Tool Use, Evaluation & Security
 
-23. **ReAct: Synergizing Reasoning and Acting in Language Models** — Yao et al. (2022) | [arXiv:2210.03629](https://arxiv.org/abs/2210.03629)
+38. **ReAct: Synergizing Reasoning and Acting in Language Models** — Yao et al. (2022) | [arXiv:2210.03629](https://arxiv.org/abs/2210.03629)
     *Takeaway*: Interleaves verbal reasoning traces with live tool execution to curb ungrounded chain-of-thought hallucination.
-24. **Toolformer: Language Models Can Teach Themselves to Use Tools** — Schick et al. (2023) | [arXiv:2302.04761](https://arxiv.org/abs/2302.04761)
+39. **Toolformer: Language Models Can Teach Themselves to Use Tools** — Schick et al. (2023) | [arXiv:2302.04761](https://arxiv.org/abs/2302.04761)
     *Takeaway*: Shows models can learn calibrated tool invocation timing by filtering API calls that reduce next-token perplexity.
-25. **Reflexion: Language Agents with Verbal Reinforcement Learning** — Shinn et al. (2023) | [arXiv:2303.11366](https://arxiv.org/abs/2303.11366)
+40. **Reflexion: Language Agents with Verbal Reinforcement Learning** — Shinn et al. (2023) | [arXiv:2303.11366](https://arxiv.org/abs/2303.11366)
     *Takeaway*: Persists structured natural-language self-critiques of failed verifier runs in episodic memory to lift multi-trial accuracy.
-26. **Language Agent Tree Search (`LATS`)** — Zhou et al. (2023) | [arXiv:2310.04406](https://arxiv.org/abs/2310.04406)
+41. **Language Agent Tree Search (`LATS`)** — Zhou et al. (2023) | [arXiv:2310.04406](https://arxiv.org/abs/2310.04406)
     *Takeaway*: Embeds LLM reasoning and value reflection inside UCT Monte Carlo Tree Search over reversible environments.
-27. **Evaluating Large Language Models Trained on Code (`Codex` & `pass@k`)** — Chen et al. (2021) | [arXiv:2107.03374](https://arxiv.org/abs/2107.03374)
+42. **Evaluating Large Language Models Trained on Code (`Codex` & `pass@k`)** — Chen et al. (2021) | [arXiv:2107.03374](https://arxiv.org/abs/2107.03374)
     *Takeaway*: Standardizes unit-test execution grading and derives the unbiased combinatorial `pass@k` estimator.
-28. **$\tau$-bench: A Benchmark for Tool-Agent-User Interaction (`pass^k`)** — Yao et al. (2024) | [arXiv:2406.12045](https://arxiv.org/abs/2406.12045)
-    *Takeaway*: Introduces `pass^k` all-trial consistency, revealing sharp multi-turn policy reliability drops in customer-facing agents.
-29. **Indirect Prompt Injection** — Greshake et al. (2023, [arXiv:2302.12173](https://arxiv.org/abs/2302.12173)) & **CaMeL** — Debenedetti et al. (2025, [arXiv:2503.18813](https://arxiv.org/abs/2503.18813))
+43. **$\tau$-bench: A Benchmark for Tool-Agent-User Interaction (`pass^k`)** — Yao et al. (2024) | [arXiv:2406.12045](https://arxiv.org/abs/2406.12045)
+    *Takeaway*: Introduces unbiased hypergeometric `pass^k` all-trial consistency, revealing sharp multi-turn policy reliability drops in customer-facing agents.
+44. **Indirect Prompt Injection** — Greshake et al. (2023, [arXiv:2302.12173](https://arxiv.org/abs/2302.12173)) & **CaMeL** — Debenedetti et al. (2025, [arXiv:2503.18813](https://arxiv.org/abs/2503.18813))
     *Takeaway*: Demonstrates untrusted retrieved data hijacks agent tools and proves Dual-LLM dataflow taint separation is required.
 
-### Part VI — Inference Systems, Quantization, Diffusion/Flow & Production MLOps
+### Part VI — Diffusion, Flow Matching, Multimodal Frontiers & Production MLOps
 
-30. **PagedAttention & `vLLM`** — Kwon et al. (2023) | [arXiv:2309.06180](https://arxiv.org/abs/2309.06180)
-    *Takeaway*: Applies OS-style virtual block paging to KV caches, eliminating memory fragmentation and multiplying serving throughput.
-31. **`SGLang` & `RadixAttention`** — Zheng et al. (2023) | [arXiv:2312.07104](https://arxiv.org/abs/2312.07104)
-    *Takeaway*: Automates LRU Radix-tree KV prefix caching and fast FSM-constrained decoding across multi-turn agent programs.
-32. **Fast Inference from Transformers via Speculative Decoding** — Leviathan, Kalman & Matias (2022) | [arXiv:2211.17192](https://arxiv.org/abs/2211.17192)
-    *Takeaway*: Verifies multiple draft tokens in one parallel target forward pass with provably lossless target-distribution sampling.
-33. **GPTQ: Accurate Post-Training Quantization for Generative Pre-trained Transformers** — Frantar et al. (2022) | [arXiv:2210.17323](https://arxiv.org/abs/2210.17323)
-    *Takeaway*: Uses second-order inverse-Hessian column error compensation to quantize 70B–175B LLMs cleanly to 4 bits.
-34. **AWQ: Activation-aware Weight Quantization** — Lin et al. (2023) | [arXiv:2306.00978](https://arxiv.org/abs/2306.00978)
-    *Takeaway*: Scales the $1\%$ activation-salient weight channels before 4-bit rounding for robust cross-domain generalization.
-35. **SmoothQuant: Accurate and Efficient Post-Training Quantization for LLMs** — Xiao et al. (2022) | [arXiv:2211.10438](https://arxiv.org/abs/2211.10438)
-    *Takeaway*: Migrates emergent activation outlier scales mathematically into weights to unlock lossless hardware `W8A8` GEMMs.
-36. **Denoising Diffusion Probabilistic Models (`DDPM`)** — Ho, Jain & Abbeel (2020) | [arXiv:2006.11239](https://arxiv.org/abs/2006.11239)
+45. **Denoising Diffusion Probabilistic Models (`DDPM`)** — Ho, Jain & Abbeel (2020) | [arXiv:2006.11239](https://arxiv.org/abs/2006.11239)
     *Takeaway*: Establishes the simplified $\epsilon$-prediction score-matching objective underpinning modern visual and audio generation.
-37. **Flow Matching** — Lipman et al. (2022, [arXiv:2210.02747](https://arxiv.org/abs/2210.02747)) & **Diffusion Transformers (`DiT`)** — Peebles & Xie (2022, [arXiv:2212.09748](https://arxiv.org/abs/2212.09748))
-    *Takeaway*: Unites straight-line optimal-transport velocity regression with `adaLN-Zero` patch Transformers for modern image/video models.
-38. **Hidden Technical Debt in Machine Learning Systems** — Sculley et al. (2015) | [NeurIPS 2015](https://papers.nips.cc/paper/5656-hidden-technical-debt-in-machine-learning-systems)
+46. **Flow Straight and Fast: Learning to Generate and Transfer Data with Rectified Flow (`Reflow`)** — Liu, Gong & Liu (2022) | [arXiv:2209.03003](https://arxiv.org/abs/2209.03003)
+    *Takeaway*: Proves iterative deterministic ODE coupling (`Reflow`) untangles crossing linear chords to straighten marginal transport trajectories for $1\text{–}4$ step sampling.
+47. **Flow Matching** — Lipman et al. (2022, [arXiv:2210.02747](https://arxiv.org/abs/2210.02747)) & **Diffusion Transformers (`DiT`)** — Peebles & Xie (2022, [arXiv:2212.09748](https://arxiv.org/abs/2212.09748))
+    *Takeaway*: Unites continuous-time conditional flow velocity regression with `adaLN-Zero` patch Transformers for modern image, video, and `VLA` models.
+48. **Hidden Technical Debt in Machine Learning Systems** — Sculley et al. (2015) | [NeurIPS 2015](https://papers.nips.cc/paper/5656-hidden-technical-debt-in-machine-learning-systems)
     *Takeaway*: Exposes pipeline entanglement, training-serving skew, and feedback loops that define modern Feature Store and MLOps practice.
 
 ---
 
-**Previous:** [End-to-End System Design Playbooks](./system-design-playbooks.md) | **Part Index:** [Math & Complexity Cheatsheet](./math-and-complexity-cheatsheet.md) | **Next:** [Handbook Home](../index.md)
+**Previous:** [Reference 7.2: End-to-End System Design Playbooks](./system-design-playbooks.md) | **Part Index:** [Part VII Overview](./README.md) | **Next:** [Handbook Home](../index.md)

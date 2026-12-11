@@ -28,31 +28,31 @@ $$
 
 Reverse-mode AD decouples execution into two sweeps over the DAG:
 1. **Forward primal sweep**: Evaluates every primitive $v_i$ and caches intermediate activations needed by local derivatives on an execution tape.
-2. **Backward adjoint sweep**: Seeds an output cotangent vector $\bar{\mathbf{y}} = \mathbf{w}^\top \in \mathbb{R}^{1 \times d_{\mathrm{out}}}$ and accumulates **adjoints** $\bar{v}_j = \frac{\partial (\mathbf{w}^\top \mathbf{y})}{\partial v_j}$ in reverse topological order:
+2. **Backward adjoint sweep**: Following the column-gradient convention of [Chapter 1.1](../01-foundations/01-linear-algebra-and-calculus.md) (where $\nabla_{\mathbf{x}}\mathcal{L} \in \mathbb{R}^{d_{\mathrm{in}}}$ matches the primal shape of $\mathbf{x}$ and $\mathbf{J}_f(\mathbf{x}) = \frac{\partial f(\mathbf{x})}{\partial \mathbf{x}} \in \mathbb{R}^{d_{\mathrm{out}} \times d_{\mathrm{in}}}$), seeding an output cotangent column vector $\mathbf{w} \in \mathbb{R}^{d_{\mathrm{out}}}$ accumulates **adjoints** $\bar{v}_j = \frac{\partial (\mathbf{w}^\top \mathbf{y})}{\partial v_j}$ in reverse topological order:
 
 $$
-\bar{v}_j = \sum_{i \in \mathrm{ch}(j)} \bar{v}_i \frac{\partial \phi_i}{\partial v_j}
+\bar{v}_j = \sum_{i \in \mathrm{ch}(j)} \left(\frac{\partial \phi_i}{\partial v_j}\right)^\top \bar{v}_i
 $$
 
-* **Single-pass operator**: Computes one **Vector-Jacobian Product (VJP)** $\mathbf{w}^\top \mathbf{J}_f(\mathbf{x}) \in \mathbb{R}^{1 \times d_{\mathrm{in}}}$, requiring **$O(d_{\mathrm{out}})$ passes** for the full Jacobian.
+* **Single-pass operator**: Computes one **Vector-Jacobian Product (VJP)** $\mathbf{J}_f(\mathbf{x})^\top \mathbf{w} \in \mathbb{R}^{d_{\mathrm{in}}}$ (equivalently, row derivative $\mathbf{w}^\top \mathbf{J}_f(\mathbf{x}) \in \mathbb{R}^{1 \times d_{\mathrm{in}}}$), requiring **$O(d_{\mathrm{out}})$ passes** for the full Jacobian.
 * **Why Deep Learning Scales**: Empirical risk minimization optimizes a **scalar loss** $\mathcal{L} \in \mathbb{R}$ ($d_{\mathrm{out}} = 1$).
-  Seeding $\bar{\mathcal{L}} = 1$ yields the entire $P$-dimensional parameter gradient $\nabla_{\boldsymbol{\theta}} \mathcal{L}$ in **$O(d_{\mathrm{out}}) = O(1)$ backward pass**!
-  Each linear layer $\mathbf{Y} = \mathbf{X}\mathbf{W}$ executes one forward GEMM and two backward VJP GEMMs ($\bar{\mathbf{X}} = \bar{\mathbf{Y}}\mathbf{W}^\top$ and $\bar{\mathbf{W}} = \mathbf{X}^\top \bar{\mathbf{Y}}$), explaining the universal $3\times$ training-to-inference FLOP ratio ($6ND$ vs. $2ND$).
-* **The Activation Memory Trade-off**: Intermediate forward activations $\mathbf{X}$ must remain resident in GPU HBM until consumed by $\bar{\mathbf{W}} = \mathbf{X}^\top \bar{\mathbf{Y}}$, causing training memory to grow linearly with depth $O(L)$ (reducible to $O(\sqrt{L})$ via **activation checkpointing** at $+33\%$ recomputation FLOPs).
+  Seeding $\bar{\mathcal{L}} = 1$ yields the entire $P$-dimensional parameter gradient $\nabla_{\boldsymbol{\theta}} \mathcal{L} \in \mathbb{R}^P$ in **$O(d_{\mathrm{out}}) = O(1)$ backward pass**!
+  Each batched row-major linear layer $\mathbf{Y} = \mathbf{X}\mathbf{W}$ ($\mathbf{X} \in \mathbb{R}^{B \times d_{\mathrm{in}}}$, $\mathbf{W} \in \mathbb{R}^{d_{\mathrm{in}} \times d_{\mathrm{out}}}$) executes one forward GEMM and two backward VJP GEMMs ($\nabla_{\mathbf{X}}\mathcal{L} = (\nabla_{\mathbf{Y}}\mathcal{L})\mathbf{W}^\top$ and $\nabla_{\mathbf{W}}\mathcal{L} = \mathbf{X}^\top \nabla_{\mathbf{Y}}\mathcal{L}$), explaining the universal $3\times$ training-to-inference FLOP ratio ($6 N_{\mathrm{params}} D_{\mathrm{tokens}}$ vs. $2 N_{\mathrm{params}} D_{\mathrm{tokens}}$ for a dense model of $N_{\mathrm{params}}$ non-embedding parameters trained over $D_{\mathrm{tokens}}$ tokens; see [Chapter 4.2](../04-transformers-and-llms/02-tokenization-pretraining-and-scaling-laws.md)).
+* **The Activation Memory Trade-off**: Intermediate forward activations $\mathbf{X}$ must remain resident in GPU HBM until consumed by $\nabla_{\mathbf{W}}\mathcal{L} = \mathbf{X}^\top \nabla_{\mathbf{Y}}\mathcal{L}$, causing training memory to grow linearly with depth $O(L)$ (reducible to $O(\sqrt{L})$ via **activation checkpointing** at $+33\%$ recomputation FLOPs).
 
 ```mermaid
 flowchart LR
-    subgraph Forward["Forward Primal Sweep (Caches x, z, y in HBM)"]
+    subgraph Forward["Forward Primal Sweep (Caches X, Y, A in HBM)"]
         direction LR
-        X["x, W"] -->|"z = Wx"| Z["z"]
-        Z -->|"y = phi(z)"| Y["y"]
-        Y -->|"L = loss(y, t)"| L["Scalar Loss L (d_out = 1)"]
+        XW["X, W"] -->|"Y = X @ W"| Y["Y"]
+        Y -->|"A = phi(Y)"| A["A"]
+        A -->|"L = loss(A, T)"| L["Scalar Loss L (d_out = 1)"]
     end
     subgraph Backward["Reverse VJP Sweep (O(1) Pass for Full Gradient)"]
         direction RL
-        DL["dL/dL = 1"] -->|"v_y = dL/dy"| DY["v_y"]
-        DY -->|"v_z = v_y * phi'(z)"| DZ["v_z"]
-        DZ -->|"dL/dW = v_z @ x^T, v_x = W^T @ v_z"| DX["dL/dW, v_x"]
+        DL["dL/dL = 1"] -->|"grad_A = grad_A(L)"| DA["grad_A"]
+        DA -->|"grad_Y = grad_A * phi'(Y)"| DY["grad_Y"]
+        DY -->|"grad_W = X^T @ grad_Y, grad_X = grad_Y @ W^T"| DX["grad_W, grad_X"]
     end
     L -.->|"Seed Scalar Adjoint = 1"| DL
 ```
@@ -67,7 +67,7 @@ Modern activation selection balances **non-saturation**, **smooth Hessian curvat
 | Activation | Formula | Derivative & Smoothness | Saturation / Dead-Unit Behavior & Primary Adoption |
 | :--- | :--- | :--- | :--- |
 | **ReLU** | $\max(0, x)$ | $f'(x) = \mathbb{I}[x > 0]$; $C^0$ kink at $0$ | Unbounded for $x > 0$, exact sparsity; **Dying ReLUs**: $f'(x) = 0$ identically for $x < 0$ kills units permanently after negative bias shifts. Classic CNNs. |
-| **GELU** | $x \Phi(x) = \frac{x}{2}\!\left(1 + \mathrm{erf}\!\left(\frac{x}{\sqrt{2}}\right)\right)$ | $C^\infty$ smooth; slight negative slope on $(-2.1, -0.75)$ | Smooth probabilistic expectation of stochastic zero-masking; non-zero negative gradient allows dead-unit recovery. `BERT`, `GPT-2`, `ViT`, `ConvNeXt`. |
+| **GELU** | $x \Phi(x) = \frac{x}{2}\!\left(1 + \mathrm{erf}\!\left(\frac{x}{\sqrt{2}}\right)\right)$ | $f'(x) = \Phi(x) + x\phi(x)$; $C^\infty$ smooth; negative on $(-\infty, -0.752)$ (strongest near $x \approx -1.41$, decaying to $0^-$ as $x \to -\infty$) | Smooth probabilistic expectation of stochastic zero-masking; non-zero negative gradient allows dead-unit recovery. `BERT`, `GPT-2`, `ViT`, `ConvNeXt`. |
 | **SiLU / Swish** | $x \sigma(x) = \frac{x}{1 + e^{-x}}$ | $f'(x) = \sigma(x)(1 + x(1 - \sigma(x)))$; $C^\infty$ smooth | Self-gated, unbounded above, bounded below ($\ge -0.278$); smooth landscape accelerates deep convergence. Diffusion U-Nets, modern vision backbones. |
 | **SwiGLU** | $(\mathrm{SiLU}(\mathbf{x}\mathbf{W}_g) \odot \mathbf{x}\mathbf{W}_u)\mathbf{W}_d$ | Bilinear product rule creates dual additive gradient paths | Multiplicative data-dependent gating sharply improves perplexity per FLOP; uses $3$ matrices ($\frac{8}{3}d$ width). Standard FFN in `Llama`, `Qwen`, `DeepSeek`. |
 
@@ -110,9 +110,20 @@ $$
 \mathrm{Var}(W) = \frac{2}{n_{\mathrm{in}}} \quad \left(\text{generalizing to }\mathrm{Var}(W) = \frac{2}{(1 + \alpha^2)n_{\mathrm{in}}}\text{ for LeakyReLU negative slope }\alpha\right)
 $$
 
+### Maximal Update Parameterization ($\mu\text{P}$) & Zero-Shot Width Transfer
+
+Xavier and Kaiming define **Standard Parameterization (`SP`)**, which stabilizes forward variances at Step 0 but fails dynamically as model width $d_{\mathrm{model}} \to \infty$: after a single `AdamW` step of size $\eta$, correlated weight updates $\Delta \mathbf{W} \in \mathbb{R}^{d_{\mathrm{model}} \times d_{\mathrm{model}}}$ align constructively with incoming activations, shifting hidden features by $\|\Delta \mathbf{h}\|_{\mathrm{RMS}} = \Theta(\eta \, d_{\mathrm{model}})$ and causing optimal learning rates to drift downward with width.
+
+**Maximal Update Parameterization ($\mu\text{P}$, Yang et al.)** enforces $\frac{1}{\sqrt{d_{\mathrm{model}}}}\|\Delta \mathbf{h}_l\|_2 = \Theta(1)$ across every layer and training step independently of width:
+* **Hidden Matrices ($\mathbf{W}_{\mathrm{hidden}} \in \mathbb{R}^{d_{\mathrm{model}} \times d_{\mathrm{model}}}$)**: Initialize $\mathrm{Var}(W_{\mathrm{hidden}}) = \sigma_0^2 / d_{\mathrm{model}}$ and scale **`AdamW` learning rates inversely with width**, $\eta_{\mathrm{hidden}} = \eta_0 / d_{\mathrm{model}}$ (attention logits also scale by $1/d_k$ rather than $1/\sqrt{d_k}$ when $d_k$ grows with width).
+* **Input Embeddings & Output Readout**: Keep input embedding init variance and `AdamW` learning rate at $\Theta(1)$ ($\eta_{\mathrm{emb}} = \eta_0$), while scaling the unembedding readout projection (or output logit multiplier) by $1 / d_{\mathrm{model}}$ so Step-1 logit updates remain $\Theta(1)$.
+* **Production Payoff**: Under $\mu\text{P}$, optimal base learning rate $\eta_0$, initialization scale $\sigma_0$, and schedule shapes discovered on inexpensive $40\text{M}$-parameter proxy sweeps transfer **zero-shot** to $70\text{B}+$ pretraining runs without costly full-scale grid searches.
+
 ---
 
 ## 4. Deep Optimization Dynamics & Adaptive Preconditioners
+
+Classical convex optimization ([Chapter 2.1](../02-classical-ml/01-linear-models-optimization-and-regularization.md)) relies on deterministic Nesterov Accelerated Gradient (NAG) or quasi-Newton `L-BFGS` line searches over positive semi-definite loss surfaces. Deep neural networks violate every assumption of those solvers: their Hessians are strongly indefinite ($\lambda_{\min} < 0 < \lambda_{\max}$), curvature varies by orders of magnitude across heterogeneous parameter blocks (sparse token embeddings, QKV attention projections, gated `SwiGLU` MLPs, and 1D normalization gains), and mini-batch sampling injects heavy-tailed stochastic gradient noise that corrupts finite-difference `L-BFGS` secant pairs $(\mathbf{s}_t, \mathbf{y}_t)$. Consequently, deep learning replaces line-search quasi-Newton solvers with stochastic momentum and block-adaptive diagonal or matrix preconditioners.
 
 ### Saddle Points vs. Ill-Conditioned Hessians
 
@@ -150,7 +161,7 @@ AdamW applies uniform isotropic contraction $\eta\lambda$ across all decayed wei
 
 Diagonal optimizers ignore row/column correlations inside 2D weight matrices $\mathbf{W} \in \mathbb{R}^{m \times n}$:
 * **Shampoo**: Approximates full-matrix AdaGrad via Kronecker-factored left and right accumulators $\mathbf{L}_t = \sum_{\tau \le t} \mathbf{G}_\tau \mathbf{G}_\tau^\top \in \mathbb{R}^{m \times m}$ and $\mathbf{R}_t = \sum_{\tau \le t} \mathbf{G}_\tau^\top \mathbf{G}_\tau \in \mathbb{R}^{n \times n}$, updating $\mathbf{W}_{t+1} = \mathbf{W}_t - \eta \mathbf{L}_t^{-1/4}\mathbf{G}_t\mathbf{R}_t^{-1/4}$.
-* **Muon (Momentum Orthogonalized by Newton-Schulz)**: Replaces 2D momentum $\mathbf{M}_t = \mathbf{U}\boldsymbol{\Sigma}\mathbf{V}^\top$ with its semi-orthogonal polar factor $\mathbf{U}\mathbf{V}^\top$ via $5$ `BF16` quintic **Newton-Schulz** polynomial matmul iterations $\mathbf{X}_{k+1} = a\mathbf{X}_k + (b\mathbf{A}_k + c\mathbf{A}_k^2)\mathbf{X}_k$ ($\mathbf{A}_k = \mathbf{X}_k\mathbf{X}_k^\top$), equalizing all active singular directions to unit step scale without SVD while keeping 1D norms, embeddings, and heads on AdamW.
+* **Muon (Momentum Orthogonalized by Newton-Schulz)**: Replaces 2D Nesterov momentum $\mathbf{M}_t = \mathbf{U}\boldsymbol{\Sigma}\mathbf{V}^\top \in \mathbb{R}^{m \times n}$ with its semi-orthogonal polar factor $\mathbf{U}\mathbf{V}^\top$ via $5$ `BF16` quintic **Newton-Schulz** polynomial iterations ($a = 3.4445, b = -4.7750, c = 2.0315$). Crucially, iteration **must** open with **Frobenius normalization** $\mathbf{X}_0 = \mathbf{M}_t / (\|\mathbf{M}_t\|_F + \epsilon)$ to bound all initial singular values $\sigma_i(\mathbf{X}_0) \le 1$—without normalization, singular values $> 1.2$ diverge rapidly to $\infty$. To minimize Gram matmul FLOPs on rectangular layers, form the smaller $\min(m, n) \times \min(m, n)$ Gram product: when $m \le n$, set $\mathbf{A}_k = \mathbf{X}_k \mathbf{X}_k^\top \in \mathbb{R}^{m \times m}$ and $\mathbf{X}_{k+1} = a\mathbf{X}_k + (b\mathbf{A}_k + c\mathbf{A}_k^2)\mathbf{X}_k$; when $m > n$, set $\mathbf{A}_k = \mathbf{X}_k^\top \mathbf{X}_k \in \mathbb{R}^{n \times n}$ and $\mathbf{X}_{k+1} = a\mathbf{X}_k + \mathbf{X}_k(b\mathbf{A}_k + c\mathbf{A}_k^2)$. Muon equalizes active singular directions without SVD while keeping 1D norms, embeddings, and readout heads on AdamW.
 
 ---
 
@@ -187,18 +198,31 @@ class VJPNode:
         self._vjp = vjp
 
     def matmul(self, other: "VJPNode") -> "VJPNode":
-        return VJPNode(
-            self.data @ other.data,
-            parents=(self, other),
-            vjp=lambda g: (g @ other.data.T, self.data.T @ g),
-        )
+        def _matmul_vjp(g: Tensor) -> tuple[Tensor, Tensor]:
+            grad_self = g @ other.data.mT
+            grad_other = self.data.mT @ g
+            if self.data.ndim < grad_self.ndim:
+                grad_self = grad_self.sum(dim=tuple(range(grad_self.ndim - self.data.ndim)))
+            if other.data.ndim < grad_other.ndim:
+                grad_other = grad_other.sum(dim=tuple(range(grad_other.ndim - other.data.ndim)))
+            return grad_self, grad_other
+
+        return VJPNode(self.data @ other.data, parents=(self, other), vjp=_matmul_vjp)
 
     def silu(self) -> "VJPNode":
         sig = torch.sigmoid(self.data)
         deriv = sig * (1.0 + self.data * (1.0 - sig))
         return VJPNode(self.data * sig, parents=(self,), vjp=lambda g: (g * deriv,))
 
+    def sum(self) -> "VJPNode":
+        return VJPNode(
+            self.data.sum(),
+            parents=(self,),
+            vjp=lambda g: (g.expand_as(self.data).clone(),),
+        )
+
     def backward(self) -> None:
+        assert self.data.numel() == 1, "backward() requires a scalar output node (numel == 1)"
         topo: list[VJPNode] = []
         seen: set[int] = set()
 
@@ -210,6 +234,8 @@ class VJPNode:
                 topo.append(n)
 
         _visit(self)
+        for n in topo:
+            n.grad = None
         self.grad = torch.ones_like(self.data)
         for node in reversed(topo):
             if node._vjp is not None and node.grad is not None:

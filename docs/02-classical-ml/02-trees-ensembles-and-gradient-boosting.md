@@ -42,7 +42,7 @@ $$
 \mathrm{Var}\!\left(\frac{1}{B}\sum_{b=1}^B \hat{f}_b(\mathbf{x})\right) = \rho \sigma^2 + \frac{1 - \rho}{B}\sigma^2
 $$
 
-1. **Bootstrap Sampling & Free Out-of-Bag (OOB) Validation:** Drawing $n$ rows with replacement leaves each observation excluded from tree $b$ with probability $(1 - \frac{1}{n})^n \xrightarrow{n \to \infty} e^{-1} \approx 0.368$. Scoring each row $\mathbf{x}_i$ exclusively across the $\approx 0.368 B$ trees that never saw row $i$ yields an unbiased **OOB validation score** at zero extra training cost.
+1. **Bootstrap Sampling & Out-of-Bag (OOB) Validation (i.i.d. Only!):** Drawing $n$ rows with replacement leaves each observation excluded from tree $b$ with probability $(1 - \frac{1}{n})^n \xrightarrow{n \to \infty} e^{-1} \approx 0.368$. Scoring each row $\mathbf{x}_i$ exclusively across the $\approx 0.368 B$ trees that never saw row $i$ yields an unbiased **OOB validation score** at zero extra training cost **strictly when observations are exchangeable i.i.d. draws**. *Critical caveat:* on **grouped/clustered entities** (`patient_id`, `user_id`) or **autocorrelated time-series data**, row-level bootstrapping places sibling entity rows and future $t + 1$ timestamps inside the training bags of trees scoring row $i$, causing severe entity and look-ahead OOB leakage—always validate those regimes on external `GroupKFold` or purged walk-forward splits!
 2. **Why Feature Subsampling ($m_{\mathrm{try}}$) Unlocks Random Forests:** In pure bagging ($m_{\mathrm{try}} = d$), if one or two strong predictors dominate root splits, every bootstrap tree shares nearly identical upper topology ($\rho \approx 0.8$), trapping ensemble variance at the $\rho \sigma^2$ floor regardless of how large $B$ grows. **Random Forests** sample a fresh random subset of $m_{\mathrm{try}}$ candidate features *at every node* ($m_{\mathrm{try}} = \lfloor\sqrt{d}\rfloor$ for classification; $\lfloor d/3 \rfloor$ for regression), decorrelating trees ($\rho \downarrow$) so ensemble variance drops sharply. Note that **increasing $B$ in a Random Forest never causes overfitting**—it strictly reduces Monte Carlo variance $(1-\rho)\sigma^2/B \to 0$.
 3. **MDI Impurity Bias vs. Permutation Importance & TreeSHAP:**
 
@@ -86,14 +86,16 @@ For **missing (`NaN`) entries**, sparsity-aware split search scans only observed
 
 ---
 
-## 4. XGBoost vs. LightGBM vs. CatBoost & Why GBDTs Beat Deep Nets on Tables
+## 4. 2026 Tabular Landscape: GBDTs vs. Tabular Foundation Models (`TabPFN-v2`, `TabICL`) & `TabM`
 
 ```mermaid
 flowchart LR
-    A["Tabular GBDT Engine Selection"] --> B{"Primary Dataset Regime?"}
+    A["Tabular Architecture Selection"] --> B{"Scale, Hardware & Governance Constraints?"}
+    B -->|"n <= 50,000, d <= 500 + GPU + Zero-HPO Speed"| TFM["TabPFN-v2 / TabICL: Single-Pass In-Context PFN"]
+    B -->|"End-to-End Multimodal Backprop / Neural Fusion"| TABM["TabM: PLE Numeric Embeddings + Rank-1 BatchEnsemble MLP"]
     B -->|"Large n (>10^5), Fast HPO, High Sparsity"| C["LightGBM: Leaf-Wise + Histograms + GOSS + EFB"]
-    B -->|"High-Cardinality Categoricals / Sub-100us Serving"| D["CatBoost: Oblivious Symmetric Trees + Ordered Target Stats"]
-    B -->|"Balanced Depth-Wise Control / Distributed GPU"| E["XGBoost (tree_method='hist'): Depth-Wise + Quantile Sketch"]
+    B -->|"High-Cardinality Categoricals / Sub-100us CPU SLA"| D["CatBoost: Oblivious Symmetric 2^D Table + Ordered Stats"]
+    B -->|"Monotone Constraints / Distributed Multi-GPU"| E["XGBoost (tree_method='hist'): Depth-Wise + Quantile Sketch"]
 ```
 
 | Architectural Dimension | XGBoost | LightGBM | CatBoost |
@@ -101,13 +103,17 @@ flowchart LR
 | **Tree Growth Policy** | **Depth-wise** level-by-level up to `max_depth` (or `lossguide`) | **Leaf-wise** best-first expanding max-gain leaf up to `num_leaves` | **Oblivious (Symmetric) Trees** (same feature & cut across entire depth $k$) |
 | **Histogram & Sampling** | $h_i$-weighted quantile sketch + 256-bin `hist` | Histogram subtraction + **GOSS** (keeps top-$a\%$ large-$\lvert g_i \rvert$ rows, upweights $b\%$ small-$\lvert g_i \rvert$ sample) + **EFB** (bundles exclusive sparse cols) | Vectorized symmetric histograms + Minimum Variance Sampling |
 | **Categorical Features** | Partition-based / one-hot | Optimal split sorting bins by $G_{\mathrm{cat}} / H_{\mathrm{cat}}$ | **Ordered Target Statistics** (online permutation priors + auto combinations) |
-| **Serving & Overfit Profile** | Predictable depth control | Fastest training; overfits small $n$ if `num_leaves` unconstrained | **Fastest branchless SIMD lookup** ($2^d$ flat table); strongest implicit reg. |
+| **Serving & Overfit Profile** | Predictable depth control | Fastest training; overfits small $n$ if `num_leaves` unconstrained | **Fastest branchless SIMD lookup** ($2^D$ flat table for tree depth $D \approx 6$); strongest implicit reg. |
 
-### Why GBDTs Outperform Deep Learning on Medium Heterogeneous Tabular Data
-Controlled benchmarks across dozens of real-world tabular datasets (Grinsztajn et al., NeurIPS 2022) isolate three fundamental inductive-bias advantages of GBDTs over MLPs and tabular Transformers for $n \le 10^6$:
-1. **Rotational Non-Invariance:** Tabular columns carry individual physical meanings; rotationally invariant MLPs suffer polynomial sample-complexity degradation when uninformative noise columns are present, whereas axis-aligned tree splits ignore irrelevant columns cleanly.
-2. **Irregular Step Discontinuities:** Neural nets exhibit strong *spectral bias* toward smooth low-frequency surfaces, blurring sharp regulatory/domain thresholds (`LTV > 0.80`, `age >= 65`) that trees capture in one split.
-3. **Invariance to Monotonic Feature Scaling:** Arbitrary strictly increasing transforms ($x \mapsto \ln(x)$) leave GBDT split orders and gains 100% invariant, eliminating fragile preprocessing sensitivity.
+### Why GBDTs Beat Classic MLPs—and How `TabPFN-v2` & `TabM` Changed Small-to-Medium Tables
+Classic benchmarks (Grinsztajn et al., NeurIPS 2022) isolated three inductive-bias advantages of GBDTs over standard MLPs: (1) **rotational non-invariance** (axis-aligned splits ignore uninformative noise columns that degrade rotationally invariant dense layers); (2) **sharp step discontinuities** (capturing hard domain cutoffs without neural spectral smoothing); and (3) **strict monotonic-scale invariance**.
+
+By 2026, two deep architectures closed the gap on small-to-medium tables while leaving large-scale/low-latency production firmly in GBDT territory:
+- **Tabular Foundation Models (`TabPFN-v2`, `TabICL`):** Pretrained offline across millions of synthetic Structural Causal Model (SCM) tasks to approximate the Bayesian posterior predictive distribution $p(y_{\mathrm{test}} \mid \mathbf{x}_{\mathrm{test}}, \mathcal{D}_{\mathrm{train}})$ via two-way row/column attention **in a single forward pass with zero gradient updates or HPO**.
+- **Parameter-Efficient Deep Ensembles (`TabM`):** Combines piecewise-linear/periodic numerical embeddings (`PLE`) with shared-backbone rank-1 `BatchEnsemble` adapters, delivering competitive accuracy when differentiable end-to-end gradient flow into text/vision encoders is required.
+- **Concrete Production Decision Rule:**
+  1. **Default to `TabPFN-v2` / `TabICL`** when **$n \le 5 \times 10^4$ and $d \le 500$**, a GPU is available ($10\text{--}200\text{ ms}$ batch inference), and zero-HPO statistical efficiency on scarce data is paramount.
+  2. **Default to `LightGBM` / `CatBoost` / `XGBoost`** whenever **$n > 10^5$** (up to $10^8+$ rows), **sub-millisecond CPU serving** ($0.05\text{--}1\text{ ms}$) is required, **regulatory monotonicity constraints** (`monotone_constraints`) or exact `TreeSHAP` adverse-action codes are mandated, or wide sparse schemas exceed $d > 500$.
 
 ---
 
@@ -130,26 +136,38 @@ class StumpNode:
 def best_gbdt_split_1d(
     x_col: np.ndarray, grad: np.ndarray, hess: np.ndarray, reg_lambda: float = 1.0, gamma: float = 0.0, min_hess: float = 1.0
 ) -> tuple[float, float, bool, float, float]:
-    """Exact 2nd-order split search with learned missing-value routing."""
+    """Exact 2nd-order split search evaluating both interior cutpoints and pure observed-vs-NaN splits."""
     g_tot, h_tot = float(np.sum(grad)), float(np.sum(hess))
     parent_term = (g_tot**2) / (h_tot + reg_lambda)
 
     obs = ~np.isnan(x_col)
-    if np.sum(obs) < 2:
+    if not np.any(obs):
         return 0.0, float("nan"), True, 0.0, 0.0
     x_o, g_o, h_o = x_col[obs], grad[obs], hess[obs]
-    g_nan, h_nan = g_tot - float(np.sum(g_o)), h_tot - float(np.sum(h_o))
+    g_obs, h_obs = float(np.sum(g_o)), float(np.sum(h_o))
+    g_nan, h_nan = g_tot - g_obs, h_tot - h_obs
 
+    best = (0.0, float("nan"), True, 0.0, 0.0)
+    # 1. Pure missingness split (thr = +inf routes all observed Left; nan_left = False routes NaNs Right)
+    if h_obs >= min_hess and h_nan >= min_hess:
+        gain_miss = 0.5 * ((g_obs**2) / (h_obs + reg_lambda) + (g_nan**2) / (h_nan + reg_lambda) - parent_term) - gamma
+        if gain_miss > best[0]:
+            wl = float(-g_obs / (h_obs + reg_lambda))
+            wr = float(-g_nan / (h_nan + reg_lambda))
+            best = (float(gain_miss), float("inf"), False, wl, wr)
+
+    # 2. Interior numeric threshold splits across distinct observed values
+    if x_o.size < 2:
+        return best
     order = np.argsort(x_o)
     xs, gs, hs = x_o[order], g_o[order], h_o[order]
     cuts = np.where(xs[:-1] < xs[1:])[0]
     if cuts.size == 0:
-        return 0.0, float("nan"), True, 0.0, 0.0
+        return best
 
     gp, hp = np.cumsum(gs)[cuts], np.cumsum(hs)[cuts]
     thrs = 0.5 * (xs[cuts] + xs[cuts + 1])
 
-    best = (0.0, float("nan"), True, 0.0, 0.0)
     for nan_left in (True, False):
         gl = gp + (g_nan if nan_left else 0.0)
         hl = hp + (h_nan if nan_left else 0.0)
@@ -201,14 +219,26 @@ class MiniLogisticGBDT:
             raw += self.lr * np.where(go_left, wl, wr)
         return self
 
+    def predict_proba(self, X: np.ndarray) -> np.ndarray:
+        """Return predicted positive-class probabilities P(Y = 1 | X) of shape (n,)."""
+        raw = np.full(X.shape[0], self.base_logit_, dtype=np.float64)
+        for node in self.trees_:
+            col = X[:, node.feature_idx]
+            go_left = np.where(np.isnan(col), node.nan_go_left, col <= node.threshold)
+            raw += self.lr * np.where(go_left, node.weight_left, node.weight_right)
+        return 1.0 / (1.0 + np.exp(-np.clip(raw, -30.0, 30.0)))
+
 
 if __name__ == "__main__":
     rng = np.random.default_rng(3)
     X_syn = rng.standard_normal((250, 4))
-    X_syn[rng.random(X_syn.shape) < 0.15] = np.nan
+    # Column 0 is constant 1.0 when observed and NaN when missing (pure MNAR badge!)
+    X_syn[:, 0] = np.where(rng.random(250) < 0.25, np.nan, 1.0)
     y_syn = (np.isnan(X_syn[:, 0]) | (X_syn[:, 1] > 0.2)).astype(float)
     booster = MiniLogisticGBDT(n_estimators=25, lr=0.25).fit(X_syn, y_syn)
-    assert len(booster.trees_) > 5
+    probs_syn = booster.predict_proba(X_syn)
+    assert any(np.isposinf(t.threshold) and not t.nan_go_left for t in booster.trees_)
+    assert float(np.mean((probs_syn >= 0.5) == y_syn)) > 0.92
 ```
 
 ---

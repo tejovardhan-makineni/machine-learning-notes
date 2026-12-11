@@ -9,15 +9,19 @@ Modern architectures train reliably at hundreds of layers by combining four stru
 ## 1. Deep Gradient Flow Pathologies & Residual Highways
 
 Consider an unbranched $L$-layer feed-forward composition $\mathbf{x}_{l+1} = \mathcal{F}_l(\mathbf{x}_l; \boldsymbol{\theta}_l)$ for $l = 0, \dots, L-1$.
-Applying reverse-mode AD from the terminal representation $\mathbf{x}_L$ back to an upstream layer $\mathbf{x}_l$ chains a **multiplicative product of $L - l$ layer Jacobians**:
+Applying reverse-mode AD from the terminal representation $\mathbf{x}_L$ back to an upstream layer $\mathbf{x}_l$ chains a **non-commutative product of $L - l$ layer Jacobians** (shown in column-gradient VJP form matching [Chapter 1.1](../01-foundations/01-linear-algebra-and-calculus.md), alongside its strictly descending row-derivative equivalent):
 
 $$
-\frac{\partial \mathcal{L}}{\partial \mathbf{x}_l} = \frac{\partial \mathcal{L}}{\partial \mathbf{x}_L} \prod_{k=l}^{L-1} \mathbf{J}_k(\mathbf{x}_k), \qquad \mathbf{J}_k(\mathbf{x}_k) = \frac{\partial \mathbf{x}_{k+1}}{\partial \mathbf{x}_k} \in \mathbb{R}^{d \times d}
+\nabla_{\mathbf{x}_l}\mathcal{L} = \mathbf{J}_l(\mathbf{x}_l)^\top \mathbf{J}_{l+1}(\mathbf{x}_{l+1})^\top \cdots \mathbf{J}_{L-1}(\mathbf{x}_{L-1})^\top \nabla_{\mathbf{x}_L}\mathcal{L}, \qquad \mathbf{J}_k(\mathbf{x}_k) = \frac{\partial \mathbf{x}_{k+1}}{\partial \mathbf{x}_k} \in \mathbb{R}^{d \times d}
+$$
+
+$$
+\Longleftrightarrow \quad \frac{\partial \mathcal{L}}{\partial \mathbf{x}_l} = \frac{\partial \mathcal{L}}{\partial \mathbf{x}_L} \mathbf{J}_{L-1}(\mathbf{x}_{L-1}) \mathbf{J}_{L-2}(\mathbf{x}_{L-2}) \cdots \mathbf{J}_l(\mathbf{x}_l)
 $$
 
 Multiplicative matrix chains exhibit severe spectral fragility as depth $L - l$ grows:
-* **Vanishing gradients**: If spectral norms satisfy $\|\mathbf{J}_k\|_2 \le 1 - \delta < 1$, then $\left\|\prod_{k=l}^{L-1} \mathbf{J}_k\right\|_2 \le (1 - \delta)^{L-l} \to 0$ geometrically, freezing shallow feature extractors while top layers overfit.
-* **Exploding gradients**: If $\|\mathbf{J}_k\|_2 \ge 1 + \delta > 1$, adjoint norms diverge as $(1 + \delta)^{L-l} \to \infty$, causing catastrophic cliff overshoots and immediate `NaN` parameters.
+* **Vanishing gradients**: If spectral norms satisfy $\|\mathbf{J}_k\|_2 \le 1 - \delta < 1$, submultiplicativity forces $\|\mathbf{J}_{L-1}\mathbf{J}_{L-2}\cdots\mathbf{J}_l\|_2 \le \prod_{k=l}^{L-1} \|\mathbf{J}_k\|_2 \le (1 - \delta)^{L-l} \to 0$ geometrically, freezing shallow feature extractors while top layers overfit.
+* **Exploding gradients**: If aligned singular subspaces satisfy $\sigma_{\min}(\mathbf{J}_k) \ge 1 + \delta > 1$, adjoint norms diverge as $(1 + \delta)^{L-l} \to \infty$, causing catastrophic cliff overshoots and immediate `NaN` parameters.
 * **Dynamical isometry breakdown**: Even when mean squared singular values equal $1$ ($\frac{1}{d}\mathbb{E}[\|\mathbf{J}_k\|_F^2] = 1$), products of non-orthogonal random Jacobians concentrate onto a rank-$1$ dominant direction while $d - 1$ singular values collapse toward zero.
 
 ### Residual Connections: The Additive Identity Gradient Highway
@@ -31,10 +35,10 @@ $$
 Differentiating $\mathcal{L}$ with respect to $\mathbf{x}_l$ converts the multiplicative Jacobian product into an **additive identity highway**:
 
 $$
-\frac{\partial \mathcal{L}}{\partial \mathbf{x}_l} = \frac{\partial \mathcal{L}}{\partial \mathbf{x}_L} \frac{\partial \mathbf{x}_L}{\partial \mathbf{x}_l} = \frac{\partial \mathcal{L}}{\partial \mathbf{x}_L} \left(\mathbf{I} + \frac{\partial}{\partial \mathbf{x}_l} \sum_{k=l}^{L-1} \mathcal{F}_k(\mathbf{x}_k; \boldsymbol{\theta}_k)\right)
+\nabla_{\mathbf{x}_l}\mathcal{L} = \left(\frac{\partial \mathbf{x}_L}{\partial \mathbf{x}_l}\right)^\top \nabla_{\mathbf{x}_L}\mathcal{L} = \left(\mathbf{I} + \sum_{k=l}^{L-1} \left(\frac{\partial \mathcal{F}_k(\mathbf{x}_k; \boldsymbol{\theta}_k)}{\partial \mathbf{x}_l}\right)^\top\right) \nabla_{\mathbf{x}_L}\mathcal{L}
 $$
 
-The leading identity matrix $\mathbf{I}$ transmits $\frac{\partial \mathcal{L}}{\partial \mathbf{x}_L}$ directly to every shallow layer $l$ with unit gain—independent of depth $L$ and regardless of how small individual branch Jacobians $\partial \mathcal{F}_k / \partial \mathbf{x}_l$ are near initialization.
+The leading identity matrix $\mathbf{I}$ transmits $\nabla_{\mathbf{x}_L}\mathcal{L}$ directly to every shallow layer $l$ with unit gain—independent of depth $L$ and regardless of how small individual branch Jacobians $\partial \mathcal{F}_k / \partial \mathbf{x}_l$ are near initialization.
 Upstream gradients can no longer vanish structurally unless the summed branch derivatives actively conspire to equal $-\mathbf{I}$.
 
 ---
@@ -77,13 +81,13 @@ Eliminating the mean pass removes one full SRAM synchronization reduction per no
 
 1. **Post-Norm** ($\mathbf{x}_{l+1} = \mathrm{Norm}(\mathbf{x}_l + \mathcal{F}_l(\mathbf{x}_l))$): Places normalization directly *on* the residual trunk. At every layer, dividing by $\sqrt{1 + \mathrm{Var}(\mathcal{F}_l)/\mathrm{Var}(\mathbf{x}_l)} > 1$ attenuates the identity skip gradient geometrically across depth, causing $24+$-layer Transformers to diverge without long warmup or `DeepNorm` scaling.
 2. **Pre-Norm** ($\mathbf{x}_{l+1} = \mathbf{x}_l + \mathcal{F}_l(\mathrm{Norm}(\mathbf{x}_l))$, followed by a final trunk $\mathrm{Norm}(\mathbf{x}_L)$ before the readout head): Preserves an untouched identity residual stream $\mathbf{I}$ from output to Layer 1, stabilizing $100+$-layer training effortlessly. Because $2L$ unnormalized sub-block outputs accumulate additively ($\mathrm{Var}(\mathbf{x}_L) \approx \mathrm{Var}(\mathbf{x}_0) + \sum_{k=1}^{2L}\mathrm{Var}(\mathcal{F}_k)$), initialize each sub-block's output projection with scale $1/\sqrt{2L}$ so trunk variance remains $O(1)$.
-3. **QK-Norm**: At large widths or high learning rates (especially in vision-language and multimodal models), query-key inner products $\mathbf{q}^\top \mathbf{k}$ drift upward uncontrollably, saturating attention softmaxes into zero-gradient argmaxes (**attention entropy collapse**). Applying per-head `RMSNorm` separately to $\mathbf{q}$ and $\mathbf{k}$ prior to `RoPE` bounds maximum logits deterministically:
+3. **QK-Norm**: At large widths or high learning rates (especially in vision-language and multimodal models), query-key inner products $\mathbf{q}^\top \mathbf{k}$ drift upward uncontrollably, saturating attention softmaxes into zero-gradient argmaxes (**attention entropy collapse**). Applying per-head `RMSNorm` separately to $\mathbf{q}, \mathbf{k} \in \mathbb{R}^{d_k}$ prior to Rotary Position Embeddings (`RoPE`, [Chapter 4.1](../04-transformers-and-llms/01-attention-mechanisms-and-transformer-architectures.md)) writes $\mathrm{RMSNorm}(\mathbf{q}) = \sqrt{d_k}(\hat{\mathbf{q}} \odot \mathbf{g}_q)$ with $\|\hat{\mathbf{q}}\|_2 = \frac{\|\mathbf{q}\|_2}{\sqrt{\|\mathbf{q}\|_2^2 + d_k\epsilon}} \le 1$, so $\|\mathrm{RMSNorm}(\mathbf{q})\|_2 \le \sqrt{d_k}\|\mathbf{g}_q\|_\infty$. Because orthogonal `RoPE` rotations $\mathbf{R}_m, \mathbf{R}_n \in O(d_k)$ preserve Euclidean norms identically, Cauchy-Schwarz bounds every pre-softmax logit deterministically:
 
 $$
-\frac{\mathrm{RMSNorm}(\mathbf{q})^\top \mathrm{RMSNorm}(\mathbf{k})}{\sqrt{d_k}} \le \frac{\|\mathbf{g}_q\|_2 \|\mathbf{g}_k\|_2}{\sqrt{d_k}} \sqrt{d_k} = \|\mathbf{g}_q\|_2 \|\mathbf{g}_k\|_2
+\frac{\left(\mathbf{R}_m \mathrm{RMSNorm}(\mathbf{q})\right)^\top \left(\mathbf{R}_n \mathrm{RMSNorm}(\mathbf{k})\right)}{\sqrt{d_k}} \le \sqrt{d_k}\,\|\mathbf{g}_q\|_\infty \|\mathbf{g}_k\|_\infty
 $$
 
-preventing logit runaway and unlocking $2\times\text{--}3\times$ higher peak learning rates (`ViT-22B`, `Gemma-2/3`).
+(tightening without `RoPE` to $\le \sqrt{d_k}\|\mathbf{g}_q \odot \mathbf{g}_k\|_\infty$, and yielding a hard ceiling of $\sqrt{d_k}$ at $\mathbf{g}_q = \mathbf{g}_k = \mathbf{1}$ completely independent of hidden activation norm growth), unlocking $2\times\text{--}3\times$ higher peak learning rates (`ViT-22B`, `Gemma-2/3`).
 
 ---
 
@@ -102,7 +106,7 @@ Unlike coordinate-wise value clamping—which rotates the descent direction—gl
 
 ---
 
-## 4. Mixed-Precision Arithmetic: FP32 vs. FP16 vs. BF16 vs. FP8
+## 4. Mixed-Precision Arithmetic & Hardware-Aware Compilation
 
 | Format | Bit Layout (`Sign / Exp / Mantissa`) | Dynamic Range (Min Normal $\to$ Max) | Machine $\epsilon$ | Tensor Core Speedup | Operational Requirements & Production Role |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -114,6 +118,17 @@ Unlike coordinate-wise value clamping—which rotates the descent direction—gl
 
 * **Why `FP16` Requires Dynamic Loss Scaling (`GradScaler`)**: Over half of early Transformer activation gradient elements fall below $6 \times 10^{-5}$, flushing to exact `0.0` in `FP16`. Multiplying $\mathcal{L}$ by scale $S = 2^{16}$ before `.backward()` shifts gradients up into representable normal range; gradients are divided by $S$ in `FP32` before clipping/stepping (halving $S$ automatically whenever `Inf`/`NaN` occurs).
 * **Why `BF16` Still Requires `FP32` Master Weights**: With only $7$ mantissa bits ($\epsilon_{\mathrm{BF16}} \approx 7.8 \times 10^{-3}$), adding an update $\Delta w = -10^{-4}$ directly to a `BF16` parameter $w = 1.0$ rounds to $1.0$ (**stagnation**). Always maintain `FP32` master weights (or stochastic rounding) while casting to `BF16`/`FP8` for matmuls.
+
+### Hardware-Aware Compilation & Kernel Fusion (`torch.compile`)
+
+Modern accelerators (`H100`/`B200`) exhibit an extreme compute-to-memory gap: Tensor Cores retire $\ge 1000\text{--}2250\text{ TFLOPS}$ of `BF16` GEMMs against $3.35\text{--}8.0\text{ TB/s}$ of off-chip HBM bandwidth (an arithmetic-intensity ridge above $250\text{ FLOPs/byte}$). While large projections are compute-bound, pointwise normalization and activation chains (`RMSNorm`, `SwiGLU`, `RoPE`, residual dropout) perform $< 5\text{ FLOPs/byte}$ and are severely **HBM memory-bandwidth-bound** in eager execution, which materializes and reloads every intermediate tensor from HBM.
+
+`torch.compile` eliminates redundant HBM traffic via a three-stage compiler pipeline:
+1. **`TorchDynamo`**: Intercepts Python bytecode frames to capture straight-line FX computation graphs safely around arbitrary Python code.
+2. **`AOTAutograd`**: Traces joint forward and backward VJP graphs ahead of time, automatically deciding whether to cache intermediate primals in HBM or recompute cheap pointwise ops on the fly during `.backward()`.
+3. **`TorchInductor`**: Lowers joint ATen primitives into fused **Triton** SRAM kernels—streaming activations once from HBM into on-chip registers/SRAM, executing an entire `FP32`-accumulated `RMSNorm` or `SwiGLU` + residual add in registers, and writing a single `BF16` output back to HBM ($1.4\times\text{--}2.2\times$ end-to-end throughput gain).
+
+For any remaining `FP32` matmuls, enable TensorFloat-32 (`1 / 8 / 10` bit layout, $\sim 8\times$ faster than IEEE `FP32`) via `torch.set_float32_matmul_precision("high")`. Audit unwanted **graph breaks**—triggered by host-device synchronizations (`if x.item() > 0:`, `print(x)`, `.cpu()`) or uncompiled C extensions—using `TORCH_LOGS="graph_breaks"` and bucket sequence lengths to multiples of $64$ or $128$ to avoid dynamic-shape Triton recompilation stalls.
 
 ---
 
@@ -165,7 +180,8 @@ class RMSNorm(nn.Module):
     def forward(self, x: Tensor) -> Tensor:
         x_f32 = x.float()
         inv_rms = torch.rsqrt(x_f32.pow(2).mean(dim=-1, keepdim=True) + self.eps)
-        return (x_f32 * inv_rms).to(x.dtype) * self.weight
+        # Multiply gain in FP32 and cast once at exit so BF16 streams never promote to FP32
+        return (x_f32 * inv_rms * self.weight).to(x.dtype)
 
 
 def guarded_bf16_train_step(
@@ -178,7 +194,7 @@ def guarded_bf16_train_step(
 ) -> dict[str, float]:
     """Mixed-precision BF16 training step with FP32 loss accumulation, global L2 clip, and NaN guard."""
     optimizer.zero_grad(set_to_none=True)
-    dev_type = inputs.device.type if inputs.device.type in ("cuda", "cpu") else "cpu"
+    dev_type = inputs.device.type if inputs.device.type in ("cuda", "cpu", "mps") else "cpu"
 
     with torch.amp.autocast(device_type=dev_type, dtype=torch.bfloat16):
         logits = model(inputs)

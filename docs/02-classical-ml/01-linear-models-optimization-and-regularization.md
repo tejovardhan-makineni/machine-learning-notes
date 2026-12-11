@@ -19,8 +19,8 @@ Never blindly evaluate `np.linalg.inv(X.T @ X) @ X.T @ y` in production code:
 | :--- | :--- | :--- | :--- | :--- |
 | **Normal Equations + Cholesky** | $\mathbf{X}^\top\mathbf{X} = \mathbf{L}\mathbf{L}^\top$ | $nd^2 + \frac{1}{3}d^3$ | $\kappa(\mathbf{X})^2$ (**squared!**) | Fast only when $\mathbf{X}$ is well-conditioned or heavily $L_2$-damped. |
 | **Householder QR** | $\mathbf{X} = \mathbf{Q}\mathbf{R} \implies \mathbf{R}\hat{\mathbf{w}} = \mathbf{Q}^\top\mathbf{y}$ | $2nd^2 - \frac{2}{3}d^3$ | $\kappa(\mathbf{X})$ | Standard numerically stable solver for full-rank dense tables. |
-| **Thin SVD Pseudoinverse** | $\hat{\mathbf{w}} = \mathbf{V}\mathbf{\Sigma}^+\mathbf{U}^\top\mathbf{y}$ | $O(nd\min(n, d))$ | $\kappa(\mathbf{X})$ | `scipy.linalg.lstsq` default; returns min-$L_2$-norm fit if rank-deficient. |
-| **Conjugate Gradient (`lsqr`)** | Krylov subspace matvecs | $O(T \cdot \mathrm{nnz}(\mathbf{X}))$ | $O(\sqrt{\kappa(\mathbf{X})})$ steps | Mandatory for sparse high-dimensional matrices ($d \ge 10^5$). |
+| **Thin SVD Pseudoinverse** | $\hat{\mathbf{w}} = \mathbf{V}\boldsymbol{\Sigma}^\dagger\mathbf{U}^\top\mathbf{y}$ | $O(nd\min(n, d))$ | $\kappa(\mathbf{X})$ | `scipy.linalg.lstsq` default; returns min-$L_2$-norm fit if rank-deficient. |
+| **Krylov Least Squares (`LSQR`)** | Golub-Kahan bidiagonal matvecs | $O(T \cdot \mathrm{nnz}(\mathbf{X}))$ | $O(\kappa(\mathbf{X}))$ steps (avoids explicitly squaring $\mathbf{X}^\top\mathbf{X}$ in floating point) | Mandatory for sparse high-dimensional matrices ($d \ge 10^5$). |
 
 ### The Gauss-Markov Theorem (BLUE) vs. Bias-Variance Trade-Off
 Assume the data-generating process $\mathbf{y} = \mathbf{X}\mathbf{w}^* + \boldsymbol{\epsilon}$ satisfies the four **Gauss-Markov assumptions**:
@@ -68,6 +68,22 @@ $$
 ### Elastic Net ($L_1 + L_2$ Grouping & $d > n$ Regimes)
 Pure Lasso fails in two common regimes: (1) when $d > n$, convex polytope geometry limits Lasso to selecting at most $n$ nonzero variables; and (2) among tightly correlated twins ($\rho_{jk} \approx 0.98$), Lasso arbitrarily picks one variable at random across resamples. **Elastic Net** minimizes $\frac{1}{2n}\|\mathbf{y} - \mathbf{X}\mathbf{w}\|_2^2 + \lambda\big(\alpha \|\mathbf{w}\|_1 + \frac{1-\alpha}{2}\|\mathbf{w}\|_2^2\big)$ ($\alpha \in (0, 1)$), restoring strict convexity, unlocking $>n$ selected features, and enforcing equalized weights across correlated feature clusters.
 
+### Constraint Geometry ($L_1$ Cross-Polytope vs. $L_2$ Hypersphere) & `scikit-learn` Scaling Trap
+
+```mermaid
+flowchart LR
+    ELL["Elliptical Loss Contours (L(w) = c)"] --> L1["L1 Ball norm_1(w) <= r: Polyhedral Cross-Polytope"]
+    ELL --> L2["L2 Ball norm_2(w) <= r: Smooth Isotropic Hypersphere"]
+    L1 -->|"First contact hits axis vertex +/- r e_j (wide normal cone)"| SPARSE["Exact Coordinate Sparsity (w_j = 0)"]
+    L2 -->|"Smooth radial normal w / norm_2(w) (off-axis tangency)"| DENSE["Dense Proportional Shrinkage (w_j != 0)"]
+```
+
+- **Why $L_1$ Zeros Coordinates While $L_2$ Does Not:** At an axis vertex $r\mathbf{e}_1$ of the $L_1$ diamond, the outward normal cone spans an entire $(d-1)$-dimensional wedge $\{ \mathbf{g} : |g_j| \le g_1\;\forall j \ge 2 \}$, capturing a positive-volume family of elliptical loss gradients $-\nabla \mathcal{L}(r\mathbf{e}_1)$. On the smooth $L_2$ sphere, the normal cone at $r\mathbf{e}_1$ is the single ray $\{\gamma \mathbf{e}_1 : \gamma \ge 0\}$ (measure zero), so generic correlated features yield strictly nonzero $\hat{w}_j$.
+- **Practitioner Trap — `scikit-learn` `Ridge(alpha)` vs. `Lasso(alpha)` Objective Scaling:**
+  - `sklearn.linear_model.Ridge(alpha)` minimizes the **unaveraged sum** $\|\mathbf{y} - \mathbf{X}\mathbf{w}\|_2^2 + \alpha_{\mathrm{Ridge}}\|\mathbf{w}\|_2^2$, so matching our sample-invariant objective $\frac{1}{2n}\|\mathbf{y} - \mathbf{X}\mathbf{w}\|_2^2 + \frac{\lambda}{2}\|\mathbf{w}\|_2^2$ requires **$\alpha_{\mathrm{Ridge}} = n\lambda$**!
+  - By contrast, `sklearn.linear_model.Lasso(alpha)` and `ElasticNet(alpha)` minimize the **$1/(2n)$-averaged** objective $\frac{1}{2n}\|\mathbf{y} - \mathbf{X}\mathbf{w}\|_2^2 + \alpha_{\mathrm{Lasso}}\|\mathbf{w}\|_1$, so **$\alpha_{\mathrm{Lasso}} = \lambda$** (independent of $n$), whereas `LogisticRegression(C)` minimizes the unaveraged sum $\sum_{i=1}^n \ell_{\mathrm{BCE},i} + \frac{1}{2C}\|\mathbf{w}\|_2^2$ (**$C = \frac{1}{n\lambda}$**).
+  - Never compare numeric `alpha` values directly across `Ridge` and `Lasso`, and always rescale `Ridge(alpha)` proportionally to $n$ (and `LogisticRegression(C)` inversely to $n$) when moving from $K$-fold CV splits to a full-dataset refit!
+
 ---
 
 ## 3. Generalized Linear Models & Logistic Regression Convexity
@@ -102,11 +118,14 @@ Any step size $0 < \eta \le \frac{1}{L}$ guarantees monotonic objective reductio
 
 | Optimizer | Iteration Update | Per-Step Cost | Rate ($\mu$-Strongly Convex) | Optimal Production Regime |
 | :--- | :--- | :--- | :--- | :--- |
-| **Full-Batch GD** | $\mathbf{w}_{t+1} = \mathbf{w}_t - \eta \nabla f(\mathbf{w}_t)$, $\eta \le 1/L$ | $O(nd)$ | Linear $O\big((1 - 1/\kappa)^T\big)$ | Small dense problems; baseline check |
-| **Mini-Batch SGD** | $\mathbf{w}_{t+1} = \mathbf{w}_t - \eta_t \hat{\mathbf{g}}_B(\mathbf{w}_t)$ | $O(Bd)$ | Sublinear $O\big(1/(\mu T)\big)$ ($\eta_t \propto 1/t$) | Streaming / huge $n > 10^7$ datasets |
-| **Polyak / Nesterov (NAG)** | $\mathbf{y}_t = \mathbf{w}_t + \beta(\mathbf{w}_t - \mathbf{w}_{t-1})$; $\mathbf{w}_{t+1} = \mathbf{y}_t - \eta\nabla f(\mathbf{y}_t)$ | $O(nd)$ | **Optimal** $O\big((1 - 1/\sqrt{\kappa})^T\big)$ | Ill-conditioned smooth & FISTA problems |
-| **Newton-Raphson / IRLS** | $\mathbf{w}_{t+1} = \mathbf{w}_t - \mathbf{H}(\mathbf{w}_t)^{-1}\nabla f(\mathbf{w}_t)$ | $O(nd^2 + d^3)$ | **Quadratic** $\lVert\mathbf{e}_{t+1}\rVert \le C\lVert\mathbf{e}_t\rVert^2$ | Compact GLMs ($d \le 500$, 5–8 steps) |
+| **Full-Batch GD** | $\mathbf{w}_{t+1} = \mathbf{w}_t - \eta \nabla f(\mathbf{w}_t)$, $\eta \le 1/L$ | $O(nd)$ | Linear $O\big((1 - 1/\kappa)^t\big)$ | Small dense problems; baseline check |
+| **Mini-Batch SGD** | $\mathbf{w}_{t+1} = \mathbf{w}_t - \eta_t \hat{\mathbf{g}}_B(\mathbf{w}_t)$ | $O(Bd)$ | Sublinear $O\big(1/(\mu t)\big)$ ($\eta_t \propto 1/t$) | Streaming / huge $n > 10^7$ datasets |
+| **Polyak Heavy-Ball** | $\mathbf{w}_{t+1} = \mathbf{w}_t - \eta\nabla f(\mathbf{w}_t) + \beta(\mathbf{w}_t - \mathbf{w}_{t-1})$ | $O(nd)$ | Quadratic / local $O\big((1 - 1/\sqrt{\kappa})^t\big)$ only | Quadratic subproblems & deep-net SGD momentum |
+| **Nesterov Accelerated (NAG)** | $\mathbf{y}_t = \mathbf{w}_t + \beta(\mathbf{w}_t - \mathbf{w}_{t-1})$; $\mathbf{w}_{t+1} = \mathbf{y}_t - \eta\nabla f(\mathbf{y}_t)$ | $O(nd)$ | **Optimal global** $O\big((1 - 1/\sqrt{\kappa})^t\big)$ | Ill-conditioned smooth GLMs & FISTA proximal basis |
+| **Newton-Raphson / IRLS** | $\mathbf{w}_{t+1} = \mathbf{w}_t - \alpha_t \mathbf{H}(\mathbf{w}_t)^{-1}\nabla f(\mathbf{w}_t)$ | $O(nd^2 + d^3)$ | **Quadratic** $\lVert\mathbf{e}_{t+1}\rVert \le C\lVert\mathbf{e}_t\rVert^2$ (local) | Compact GLMs ($d \le 500$, 5–8 damped steps) |
 | **Quasi-Newton (L-BFGS)** | Rank-2 inverse-Hessian approx from last $m \approx 10$ steps | $O(nd + md)$ | Superlinear ($O(md)$ memory!) | Default medium-scale GLM solver ($d \le 10^5$) |
+
+**Why Nesterov Lookahead Beats Polyak Heavy-Ball Globally:** Polyak Heavy-Ball evaluates $\nabla f(\mathbf{w}_t)$ *before* adding momentum $\beta(\mathbf{w}_t - \mathbf{w}_{t-1})$; while optimal on strictly convex quadratics (and locally near $\mathbf{w}^*$), it can overshoot and cycle on general $L$-smooth $\mu$-strongly convex non-quadratic losses (Lessard et al., 2016). **Nesterov Accelerated Gradient (NAG)** evaluates the **lookahead gradient** $\nabla f(\mathbf{y}_t)$ *after* the momentum extrapolation step, braking overshoot early to achieve the Nemirovski-Yudin optimal global $O\big((1 - 1/\sqrt{\kappa})^t\big)$ rate (and $O(1/t^2)$ on general convex $f$).
 
 ```mermaid
 flowchart TD
@@ -160,12 +179,19 @@ def fit_fista_elastic_net(
     for _ in range(max_iter):
         grad_smooth = (Xc.T @ (Xc @ z - yc)) / n + l2_reg * z
         w_next = soft_threshold(z - eta * grad_smooth, eta * l1_reg)
-        if np.linalg.norm(w_next - w) <= tol * max(1.0, float(np.linalg.norm(w))):
+        # True KKT composite-gradient-mapping stopping check ||(z - w_next)/eta||_2 <= tol * max(1, ||z||_2)
+        if np.linalg.norm(w_next - z) <= tol * eta * max(1.0, float(np.linalg.norm(z))):
             w = w_next
             break
-        t_next = 0.5 * (1.0 + np.sqrt(1.0 + 4.0 * (t_k**2)))
-        z = w_next + ((t_k - 1.0) / t_next) * (w_next - w)
-        w, t_k = w_next, t_next
+        # O'Donoghue-Candes (2015) adaptive gradient restart prevents momentum ripples
+        if float((z - w_next) @ (w_next - w)) > 0.0:
+            z = w_next.copy()
+            t_k = 1.0
+        else:
+            t_next = 0.5 * (1.0 + np.sqrt(1.0 + 4.0 * (t_k**2)))
+            z = w_next + ((t_k - 1.0) / t_next) * (w_next - w)
+            t_k = t_next
+        w = w_next
 
     intercept = y_mean - float(x_mean @ w)
     return w, intercept
@@ -174,11 +200,15 @@ def fit_fista_elastic_net(
 def fit_logistic_newton_irls(
     X: np.ndarray, y: np.ndarray, l2_reg: float = 1e-2, max_iter: int = 25, tol: float = 1e-7
 ) -> tuple[np.ndarray, float]:
-    """Damped Newton-Raphson (IRLS) L2-regularized binary logistic regression with unpenalized bias."""
+    """Damped Newton-Raphson (IRLS) L2-regularized logistic regression with Armijo backtracking."""
     n, d = X.shape
     X_aug = np.column_stack([X, np.ones(n)])
     penalty = np.diag(np.append(np.full(d, l2_reg), 0.0))
     theta = np.zeros(d + 1, dtype=np.float64)
+
+    def reg_bce_loss(th: np.ndarray) -> float:
+        raw = X_aug @ th
+        return float(np.mean(np.logaddexp(0.0, raw) - y * raw) + 0.5 * (th @ (penalty @ th)))
 
     for _ in range(max_iter):
         logits = np.clip(X_aug @ theta, -35.0, 35.0)
@@ -187,8 +217,16 @@ def fit_logistic_newton_irls(
         weights_d = np.clip(probs * (1.0 - probs), 1e-9, 0.25)
         hess = (X_aug.T * weights_d) @ X_aug / n + penalty
         step = np.linalg.solve(hess, grad)
-        theta -= step
-        if float(np.linalg.norm(step)) <= tol:
+
+        # Armijo backtracking step-halving guarantees global descent from flat saturation regions
+        f_cur = reg_bce_loss(theta)
+        slope = float(grad @ step)
+        step_scale = 1.0
+        while step_scale > 1e-8 and reg_bce_loss(theta - step_scale * step) > f_cur - 1e-4 * step_scale * slope:
+            step_scale *= 0.5
+
+        theta -= step_scale * step
+        if step_scale * float(np.linalg.norm(step)) <= tol:
             break
     return theta[:d], float(theta[d])
 

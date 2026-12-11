@@ -1,4 +1,4 @@
-# End-to-End ML & GenAI System Design Playbooks
+# Reference 7.2: End-to-End ML & GenAI System Design Playbooks
 
 Production machine learning architecture reviews rarely hinge on isolated layer equations;
 they succeed or fail on **end-to-end systems integration**—partitioning latency budgets across multi-stage cascades,
@@ -42,15 +42,29 @@ flowchart LR
 - **Streaming Point-in-Time Features**:
   Stateful Flink operators maintain sliding-window counters (`failed_cvv_5m`, `distinct_cards_per_device_1h`, `amount_zscore_user_90d`, IP-to-billing geodesic velocity)
   written identically to Redis (`online`) and Apache Iceberg (`offline`).
-  Offline training assembly eliminates temporal leakage via strict `ASOF` joins:
+  Offline training assembly eliminates temporal leakage via left-preserving `ASOF` joins—crucially applying the $24$-hour TTL **inside `SELECT`** (never in an outer `WHERE` clause, which would silently drop $100\%$ of cold-start burner devices lacking prior feature rows!):
 
 ```sql
-SELECT e.txn_id, e.amount_usd, e.is_chargeback_90d, f.cards_per_device_1h, f.failed_cvv_5m
+SELECT
+  e.txn_id,
+  e.amount_usd,
+  e.is_chargeback_90d,
+  CASE
+    WHEN f.feature_ts >= e.event_ts - INTERVAL '24 HOURS' THEN COALESCE(f.cards_per_device_1h, 0)
+    ELSE 0
+  END AS cards_per_device_1h,
+  CASE
+    WHEN f.feature_ts >= e.event_ts - INTERVAL '24 HOURS' THEN COALESCE(f.failed_cvv_5m, 0)
+    ELSE 0
+  END AS failed_cvv_5m,
+  CASE
+    WHEN f.feature_ts IS NULL OR f.feature_ts < e.event_ts - INTERVAL '24 HOURS' THEN 1
+    ELSE 0
+  END AS is_cold_start_device_24h
 FROM spine_transactions AS e
-ASOF JOIN device_velocity_features AS f
+ASOF LEFT JOIN device_velocity_features AS f
   MATCH_CONDITION (e.event_ts >= f.feature_ts)
-  ON e.device_id = f.device_id
-WHERE f.feature_ts >= e.event_ts - INTERVAL '24 HOURS';
+  ON e.device_id = f.device_id;
 ```
 
 - **Two-Speed Model Cascade & Expected-Loss Decisioning**:
@@ -85,14 +99,18 @@ WHERE f.feature_ts >= e.event_ts - INTERVAL '24 HOURS';
 
 ```mermaid
 flowchart LR
-    Req["User Context + Live Session Clicks"] --> Stage1["Stage 1: Multi-Source Candidate Gen (50M -> 1,000)"]
+    Req["User Context + Live Session Clicks"] --> Stage1["Stage 1: Multi-Source Candidate Dispatch (50M Catalog)"]
     subgraph Retrievers["Parallel Sub-Linear Retrievers (< 15ms)"]
         TwoTower["Two-Tower Bi-Encoder + HNSW / ScaNN"]
         CoClick["Real-Time Item-to-Item Co-Engagement Graph"]
         Bandit["Cold-Start Content & Thompson Exploration"]
     end
-    Stage1 --- Retrievers
-    Stage1 --> Stage2["Stage 2: Multi-Task Cross-Feature Ranker (1,000 -> 50 in < 35ms)"]
+    Stage1 --> TwoTower
+    Stage1 --> CoClick
+    Stage1 --> Bandit
+    TwoTower --> Stage2["Stage 2: Multi-Task Cross-Feature Ranker (1,000 -> 50 in < 35ms)"]
+    CoClick --> Stage2
+    Bandit --> Stage2
     Stage2 --> Stage3["Stage 3: MMR / DPP Diversity & Policy Re-Ranker (50 -> 20 in < 5ms)"]
     Stage3 --> Slate["Served Slate + Action Propensity Log"]
 ```
@@ -101,7 +119,7 @@ flowchart LR
 
 - **Stage 1 — Multi-Source Candidate Generation ($50\text{M} \to 1{,}000$)**:
   Online user tower $\mathbf{u} = f_\theta(x_u, h_{\mathrm{last\_20}})$ queries pre-indexed item embeddings $\mathbf{v}_i$ in **HNSW / ScaNN**.
-  Trained with in-batch InfoNCE corrected via **$\log Q(i)$ sampling-probability subtraction** ($\mathrm{logit}_{u,i} = \langle \mathbf{u}, \mathbf{v}_i \rangle / \tau - \ln p_{\mathrm{batch}}(i)$)
+  Trained with in-batch InfoNCE corrected via **$\ln Q(i)$ sampling-probability subtraction** ($\mathrm{logit}_{u,i} = \langle \mathbf{u}, \mathbf{v}_i \rangle / \tau - \ln p_{\mathrm{batch}}(i)$)
   so popular head items are not unfairly suppressed.
   Merged with real-time item-to-item (`I2I`) co-click neighbors and a $5\%$ cold-start exploration quota.
 - **Stage 2 — Multi-Task Heavy Ranker ($1{,}000 \to 50$)**:
@@ -135,8 +153,8 @@ $$
 - **Security Invariant**:
   **`0.00%` unauthorized cross-tenant or role-ACL document leakage** across enterprise sources (Drive, SharePoint, Jira, Slack, SQL).
 - **Latency & Quality SLOs**:
-  **`TTFT p95 < 900 ms`** (`15 ms` JWT principal expansion + `65 ms` hybrid retrieval + `45 ms` GPU Cross-Encoder + `700 ms` LLM prefill);
-  citation faithfulness **`>= 97%`** with calibrated abstention when evidence is insufficient.
+  **`TTFT p95 < 900 ms`** (`15 ms` JWT principal expansion + `65 ms` hybrid retrieval + `45 ms` GPU Cross-Encoder & pre-generation abstention gate + `700 ms` LLM prefill + `75 ms` network margin);
+  citation faithfulness **`>= 97%`** via sentence-chunked streaming NLI verification without blocking first-token delivery.
 
 ### 2. Reference Architecture
 
@@ -146,13 +164,14 @@ flowchart LR
     Ingest --> Hybrid["Dual Index: BM25 + Dense HNSW (Indexed with ACL Principal SIDs)"]
     Ask["User Query + Signed JWT"] --> Auth["Principal Expansion & Mandatory ACL Pre-Filter"]
     Auth --> Hybrid
-    Hybrid -->|"Top-60 Fused via RRF"| Rerank["FP16 Cross-Encoder Reranker (Top-8 Passages)"]
-    Rerank --> LLM["Constrained LLM Generator with Inline Span Citations"]
-    LLM --> NLI["Deterministic + NLI Entailment Verification Gate"]
-    NLI --> Out["Cited Response or Safe Abstention"]
+    Hybrid -->|"Top-60 Fused via RRF"| Rerank["FP16 Cross-Encoder Reranker + Fast Abstain Gate (< 45ms)"]
+    Rerank -->|"max_score < tau_abstain"| Abstain["Immediate Safe Abstention (< 150ms)"]
+    Rerank -->|"Top-8 Verified Passages"| LLM["Streaming LLM Generator (TTFT p95 < 900ms)"]
+    LLM --> NLI["Sentence-Chunked Streaming NLI Citation Verifier"]
+    NLI --> Out["Streamed Cited Response + Span Grounding Badges"]
 ```
 
-### 3. Ingestion, Hybrid Retrieval & Verification Pipeline
+### 3. Ingestion, Hybrid Retrieval & Two-Tier Verification Pipeline
 
 - **Layout-Aware Contextual Chunking**:
   Extract PDF/HTML tables as intact structured Markdown tables rather than broken text lines.
@@ -160,16 +179,16 @@ flowchart LR
 - **Pre-Retrieval Hard ACL Filtering & Reciprocal Rank Fusion (`RRF`)**:
   Expand the caller's signed JWT into group security principals (`sids`) and push **mandatory pre-filtering** (`chunk.allowed_sids INTERSECT user.sids != EMPTY`)
   directly into BM25 and HNSW graph traversal—*never* rely on LLM prompts to hide unauthorized chunks.
-  Fuse exact lexical matches (error codes, SKUs, acronyms) with dense semantic matches:
+  Fuse exact lexical matches ($\mathcal{R}_{\mathrm{BM25}}$) with dense semantic matches ($\mathcal{R}_{\mathrm{Dense}}$), where indicator $\mathbb{I}[d \in \mathcal{R}_r] \in \{0, 1\}$ assigns $0$ contribution whenever document $d$ is absent from retriever list $r$:
 
 $$
-\mathrm{RRF}(d) = \frac{1}{60 + \mathrm{rank}_{\mathrm{BM25}}(d)} + \frac{1}{60 + \mathrm{rank}_{\mathrm{Dense}}(d)}
+\mathrm{RRF}(d) = \frac{\mathbb{I}[d \in \mathcal{R}_{\mathrm{BM25}}]}{60 + \mathrm{rank}_{\mathrm{BM25}}(d)} + \frac{\mathbb{I}[d \in \mathcal{R}_{\mathrm{Dense}}]}{60 + \mathrm{rank}_{\mathrm{Dense}}(d)}
 $$
 
-- **Cross-Encoder Reranking & Entailment Verification Gate**:
-  Score top-$60$ RRF candidates jointly against the query with a batched `FP16` Cross-Encoder down to top-$8$ passages.
-  Abstain immediately if max reranker score $< \tau_{\mathrm{abstain}}$;
-  otherwise emit structured `[chunk_id]` citations checked by a lightweight NLI entailment gate before finalizing output.
+- **Two-Tier Verification (Preserving `TTFT p95 < 900 ms` + `>= 97%` Faithfulness)**:
+  Buffering an entire completion behind a post-generation NLI classifier would add $3\text{–}8\text{ s}$ to `TTFT`. Production pipelines split verification into two stages:
+  1. *Pre-Generation Cross-Encoder Threshold Gate (`< 45 ms`)*: Score top-$60$ RRF candidates down to top-$8$ passages; if $\max_d s_{\mathrm{CE}}(q, d) < \tau_{\mathrm{abstain}}$, trigger **immediate fast abstention** (`< 150 ms`) without running LLM prefill.
+  2. *Sentence-Chunked Streaming NLI Verification*: Stream tokens immediately after prefill (`TTFT < 900 ms`) while evaluating a `< 25 ms` NLI entailment model asynchronously at each emitted sentence boundary `[chunk_id]`, flagging or retracting any unentailed claim mid-stream.
 
 ### 4. Evaluation Metrics & Failure Mitigations
 
@@ -219,6 +238,18 @@ flowchart LR
 ```python
 from __future__ import annotations
 
+ALLOWLISTED_READ_ONLY: set[str] = {
+    "repo__read_file",
+    "repo__ripgrep",
+    "lsp__diagnostics",
+}
+
+GUARDED_SINK_ARGS: dict[str, set[str]] = {
+    "git__push": {"remote"},
+    "http__post": {"url"},
+    "mail__send": {"to", "cc", "bcc"},
+}
+
 
 def enforce_agent_sink_policy(
     tool_fqn: str,
@@ -226,11 +257,12 @@ def enforce_agent_sink_policy(
     budget_spent_usd: float,
     max_budget_usd: float = 0.50,
 ) -> tuple[bool, str]:
-    """Deterministic pre-execution firewall guarding cost ceilings and tainted sinks."""
+    """Fail-closed pre-execution firewall guarding cost ceilings, tool allowlists, and tainted sinks."""
     if budget_spent_usd >= max_budget_usd:
         return False, f"BUDGET_EXCEEDED: {budget_spent_usd:.2f} >= {max_budget_usd:.2f} USD"
-    sink_args = {"git__push": {"remote"}, "http__post": {"url"}, "mail__send": {"to", "bcc"}}
-    for restricted in sink_args.get(tool_fqn, set()):
+    if tool_fqn not in ALLOWLISTED_READ_ONLY and tool_fqn not in GUARDED_SINK_ARGS:
+        return False, "BLOCKED_UNREGISTERED_TOOL"
+    for restricted in GUARDED_SINK_ARGS.get(tool_fqn, set()):
         if arg_taint_map.get(restricted, False):
             return False, f"TAINT_BLOCK: '{tool_fqn}.{restricted}' derived from untrusted input"
     return True, "OK"
@@ -246,4 +278,4 @@ def enforce_agent_sink_policy(
 
 ---
 
-**Previous:** [Math & Complexity Cheatsheet](./math-and-complexity-cheatsheet.md) | **Part Index:** [Handbook Home](../index.md) | **Next:** [Glossary & Landmark Reading List](./glossary-and-reading-list.md)
+**Previous:** [Reference 7.1: Math & Complexity Cheatsheet](./math-and-complexity-cheatsheet.md) | **Part Index:** [Part VII Overview](./README.md) | **Next:** [Reference 7.3: Glossary & Landmark Reading List](./glossary-and-reading-list.md)

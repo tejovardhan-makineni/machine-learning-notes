@@ -3,8 +3,9 @@
 Thank you for contributing to **The Machine Learning, LLM & Agentic AI Field Guide**! This handbook aims to be a rigorous, practitioner-grade open-source reference bridging mathematical first principles, modern LLM/agentic architectures, and production systems engineering.
 
 By submitting a contribution, you agree that:
-- Your prose, mathematical formulations, tables, and diagrams are licensed under **[CC BY 4.0](LICENSE-DOCS)**.
+- Your prose, mathematical formulations, tables, and diagrams contributed to `docs/` and `README.md` are licensed under **[CC BY 4.0](LICENSE-DOCS)**.
 - Your code snippets, scripts, and configuration changes are licensed under the **[MIT License](LICENSE)**.
+- Note: The long-form book manuscript under `book/` carries Author-Retained Copyright ([`book/COPYRIGHT-NOTICE.md`](book/COPYRIGHT-NOTICE.md)) for print/ebook publication; errata reports for `book/` should be filed via GitHub Issues so the author can incorporate fixes with clean single-author title.
 - You abide by our **[Code of Conduct](CODE_OF_CONDUCT.md)**.
 
 ---

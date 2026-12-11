@@ -1,4 +1,4 @@
-# Multi-Agent Orchestration & Model Context Protocol (MCP)
+# Chapter 5.2: Multi-Agent Orchestration & Model Context Protocol (MCP)
 
 Scaling agentic workloads past a 10-turn single-context loop exposes two structural walls:
 **exponential multi-step error compounding** and **quadratic context pollution** as raw tool outputs accumulate.
@@ -30,23 +30,28 @@ Two architectural mechanisms fundamentally reshape this curve:
    Executing step $i$ inside a clean, task-scoped subagent context resets working-memory distraction length $L_t \to L_0$,
    preserving stationary base accuracy $p$ across step $20$ just as on step $1$.
 2. **Programmatic Verification Gates with Bounded Retries**:
-   Guarding each module output with an objective verifier (compiler, typechecker, SQL AST/schema check, unit test, or independent rubric critic)
-   that catches errors and permits up to $R$ independent corrective attempts boosts effective step success to $1 - (1 - p)^R$,
-   capped by verifier precision $1 - \epsilon_v$ (where $\epsilon_v$ is the verifier's false-acceptance leakage):
+   Guard each module output with an objective verifier (compiler, typechecker, SQL AST/schema check, unit test, or independent rubric critic).
+   On any attempt, the worker emits a valid solution with probability $p$ (accepted by the verifier), or emits a defective candidate with probability $1 - p$.
+   Conditional on failure, an imperfect verifier **falsely accepts** the defective candidate with leakage probability $\epsilon_v$ (terminating retries early on a silent error!) or **catches and rejects** it with probability $(1 - p)(1 - \epsilon_v)$, triggering the next corrective retry up to budget $R$.
+   Summing over $r \in \{0, \dots, R - 1\}$ yields the exact conditional Markov geometric series:
 
 $$
-p_{\mathrm{eff}}(R) = \min\!\left(1 - \epsilon_v,\; 1 - (1 - p)^R\right), \qquad P(\text{Verified Chain}) = \left[p_{\mathrm{eff}}(R)\right]^k
+p_{\mathrm{eff}}(R) = p \sum_{r=0}^{R-1} \left[(1 - p)(1 - \epsilon_v)\right]^r = p \cdot \frac{1 - \left[(1 - p)(1 - \epsilon_v)\right]^R}{1 - (1 - p)(1 - \epsilon_v)} \;\xrightarrow{R \to \infty}\; \frac{p}{p + (1 - p)\epsilon_v}
 $$
 
-| Configuration ($p = 0.95, k = 20$ Steps) | Per-Module Reliability $p_{\mathrm{eff}}$ | $20$-Step End-to-End Success | Dominant Bottleneck |
+Across $k$ sequential verified modules, end-to-end reliability scales as $P(\text{Verified Chain}) = \left[p_{\mathrm{eff}}(R)\right]^k$:
+
+| Configuration ($k = 20$ Sequential Modules) | Single-Module $p_{\mathrm{eff}}(R)$ | $20$-Step End-to-End Success | Dominant Systems Bottleneck |
 | :--- | :---: | :---: | :--- |
-| **Monolithic Unverified Thread ($R = 1$)** | $0.9500$ (degrades with $L_t$) | **$\le 35.8\%$** | Exponential $p^k$ decay + context bloat |
-| **Isolated Workers + Deterministic Gate ($R = 2, \epsilon_v \approx 0$)** | $1 - 0.05^2 = 0.9975$ | **$95.1\%$** | Rare double-failure events |
-| **Isolated Workers + Deterministic Gate ($R = 3, \epsilon_v \approx 0$)** | $1 - 0.05^3 = 0.999875$ | **$99.8\%$** | Bounded almost purely by verifier $\epsilon_v$ |
-| **Isolated Workers + Weak LLM Verifier ($R = 3, \epsilon_v = 0.02$)** | $\min(0.98, 0.999875) = 0.9800$ | **$66.8\%$** | Verifier false-positive leakage $(0.98^{20})$ |
+| **Monolithic Unverified Thread ($p = 0.95, R = 1$)** | $0.9500$ (degrades as $L_t$ grows) | **$\le 35.8\%$** | Exponential $p^k$ decay + context dilution |
+| **Isolated Workers + Deterministic Gate ($p = 0.95, R = 2, \epsilon_v = 0$)** | $0.95(1 + 0.05) = 0.9975$ | **$95.1\%$** | Rare two-attempt failure events |
+| **Isolated Workers + Deterministic Gate ($p = 0.95, R = 3, \epsilon_v = 0$)** | $1 - 0.05^3 = 0.999875$ | **$99.8\%$** | Near-unity recovery ($\epsilon_v \to 0$) |
+| **Isolated Workers + Weak Verifier ($p = 0.95, R = 3, \epsilon_v = 0.02$)** | $0.99883$ (ceiling $0.99895$) | **$97.7\%$** | Low base failure rate limits $(1-p)\epsilon_v$ exposure |
+| **Hard Step + Deterministic Gate ($p = 0.60, R = 5, \epsilon_v = 0$)** | $1 - 0.40^5 = 0.98976$ | **$81.4\%$** (vs. $0.004\%$ at $R=1$) | Finite retry budget $R = 5$ |
+| **Hard Step + Leaky LLM Verifier ($p = 0.60, R = 5, \epsilon_v = 0.05$)** | $0.9601$ (**ceiling $0.9677$**) | **$44.3\%$** (capped $< 51.9\%$ as $R \to \infty$) | **Verifier-leakage ceiling** $\frac{p}{p + (1-p)\epsilon_v}$ |
 
-> **First Principle of Multi-Agent Design:** Verifier precision ($1 - \epsilon_v$) is the true asymptote of multi-agent reliability.
-> Pair subagent handoffs with deterministic verifiers (tests, compilers, schema invariants) wherever possible rather than uncalibrated LLM self-praise.
+> **First Principle of Multi-Agent Design:** As retry compute $R \to \infty$, module reliability saturates strictly at $\frac{p}{p + (1 - p)\epsilon_v}$.
+> On hard reasoning steps ($p = 0.60$), even a $5\%$ verifier false-positive rate permanently caps $20$-step reliability near $50\%$. Pair subagent handoffs with deterministic verifiers ($\epsilon_v \approx 0$: tests, compilers, schema invariants) rather than uncalibrated LLM self-praise.
 
 ---
 
@@ -88,10 +93,10 @@ The parent orchestrator synthesizes the root cause inside a razor-sharp $2\text{
 
 ---
 
-## 3. Model Context Protocol (MCP) Architecture
+## 3. Capability, Composition & Delegation Protocols: MCP, `CodeAct` & `A2A`
 
-Connecting $M$ agent host runtimes (IDEs, CLI agents, enterprise chat platforms) to $N$ external systems (Postgres, GitHub, Linear, Kubernetes) historically created an $M \times N$ integration matrix.
-The **Model Context Protocol (MCP)** collapses this to $M + N$ through an open **JSON-RPC 2.0** protocol analogous to the Language Server Protocol (LSP).
+Connecting $N_{\mathrm{hosts}}$ agent host runtimes (IDEs, CLI agents, enterprise chat platforms) to $N_{\mathrm{sys}}$ external systems (Postgres, GitHub, Linear, Kubernetes) historically created an $N_{\mathrm{hosts}} \times N_{\mathrm{sys}}$ integration matrix.
+The **Model Context Protocol (MCP)** collapses this vertical tool integration to $N_{\mathrm{hosts}} + N_{\mathrm{sys}}$ through an open **JSON-RPC 2.0** specification analogous to the Language Server Protocol (LSP).
 
 ### Host -> Client -> Server Separation & JSON-RPC Lifecycle
 
@@ -120,7 +125,26 @@ The **Model Context Protocol (MCP)** collapses this to $M + N$ through an open *
   remote **Streamable HTTP** consolidates communication onto one HTTP endpoint supporting `POST` JSON-RPC responses and optional Server-Sent Events (`SSE`) streaming with `Mcp-Session-Id` state management and OAuth 2.1 authorization.
 - **Progressive Lazy Tool Discovery**:
   Eagerly injecting 200+ MCP tool schemas consumes $>45\text{k}$ prefix tokens and degrades tool-selection precision past $\sim 30$ tools.
-  Production hosts inject a compact capability index (`server.tool: 1-line summary` or a `search_mcp_tools` meta-tool) and **lazy-load full JSON Schemas on demand** only when matched.
+  Production hosts inject a compact capability index (`server.tool: 1-line summary` or a `search_mcp_tools` meta-tool) and **lazy-load full JSON Schemas on demand** ranked by query relevance.
+
+### `CodeAct` (Programmatic Tool Composition) & Horizontal `A2A` Delegation
+
+While MCP standardizes individual tool invocations, complex multi-step data pipelines and cross-organization agent federations require two complementary abstractions:
+
+- **`CodeAct` (Programmatic Tool Composition)**:
+  Executing a 10-step ETL check via sequential JSON-RPC `tools/call` turns incurs $10$ autoregressive LLM round-trips and floods working memory with intermediate JSON arrays.
+  **`CodeAct`** instead exposes typed Python SDK wrappers over MCP tools inside an ephemeral microVM sandbox: the model emits **a single executable Python script** combining `for`-loops, joins, aggregations, and conditional retries in native code, returning only the distilled final result to the LLM context ($5\text{–}10\times$ lower latency and token spend).
+- **Vertical `MCP` vs. Horizontal `A2A` (Agent-to-Agent Protocol)**:
+  **MCP** operates *vertically* (*Agent-to-Tool/Resource*), exposing deterministic parameter schemas to a single controlling LLM.
+  When delegating across team, vendor, or organizational boundaries where peer agents guard proprietary prompts, weights, and private databases, the **Agent-to-Agent (`A2A`)** protocol operates *horizontally* (*Agent-to-Agent*):
+  1. **Capability Discovery (`Agent Cards`)**: Peers publish signed metadata (`/.well-known/agent.json`) declaring skills, OAuth 2.1 / mTLS auth requirements, and supported modalities without revealing internal tool implementations.
+  2. **Asynchronous Task Lifecycles & Artifact Streaming**: Models long-running delegations via explicit states (`submitted` $\to$ `working` $\to$ `input-required` $\to$ `completed` / `failed`), streaming incremental SSE progress events and typed output `Artifacts`.
+
+| Protocol / Paradigm | Architectural Axis | Control & Execution Granularity | Context & Latency Impact | Primary Use Case |
+| :--- | :--- | :--- | :--- | :--- |
+| **MCP (`tools/call`)** | Vertical (Agent $\to$ Tool/DB) | Single schema-validated JSON-RPC invocation | $1$ LLM turn per call; intermediate outputs enter context | Atomic CRUD actions, narrow API lookups, IDE/DB connectors |
+| **`CodeAct` Composition** | Vertical (Agent $\to$ Sandboxed SDK) | Composable Python script orchestrating $10+$ tool calls | **Collapses $10$ JSON-RPC loops into $1$ sandbox run** | Pagination loops, multi-table joins, batch transformations |
+| **`A2A` Protocol** | Horizontal (Agent $\leftrightarrow$ Peer Agent) | Opaque goal delegation via `Agent Card` + async `Task` | Zero internal trace leakage across org boundaries | Cross-department / multi-vendor autonomous federation |
 
 ---
 
@@ -168,20 +192,28 @@ class LazyMCPToolIndex:
         return "\n".join(f"- {k}: {t.summary}" for k, t in sorted(self._registry.items()))
 
     def hydrate(self, query_terms: list[str], max_tools: int = 8) -> list[dict[str, Any]]:
-        terms = [q.lower() for q in query_terms]
-        hydrated: list[dict[str, Any]] = []
+        terms = list(dict.fromkeys(q.strip().lower() for q in query_terms if q.strip()))
+        if not terms:
+            return []
+
+        scored_matches: list[tuple[int, str, MCPToolDescriptor]] = []
         for fq_name, desc in self._registry.items():
             text = f"{fq_name} {desc.summary}".lower()
-            if any(term in text for term in terms):
-                hydrated.append({
-                    "name": fq_name,
-                    "description": desc.summary,
-                    "inputSchema": desc.input_schema,
-                    "annotations": {"readOnlyHint": desc.read_only},
-                })
-            if len(hydrated) >= max_tools:
-                break
-        return hydrated
+            hit_count = sum(1 for term in terms if term in text)
+            if hit_count > 0:
+                scored_matches.append((hit_count, fq_name, desc))
+
+        # Rank by matched query-term count descending (with deterministic name tie-breaker) before slicing
+        scored_matches.sort(key=lambda item: (-item[0], item[1]))
+        return [
+            {
+                "name": fq_name,
+                "description": desc.summary,
+                "inputSchema": desc.input_schema,
+                "annotations": {"readOnlyHint": desc.read_only},
+            }
+            for _, fq_name, desc in scored_matches[:max_tools]
+        ]
 
 
 @dataclass(frozen=True)
@@ -198,16 +230,30 @@ async def execute_isolated_subagent(
     worker_llm: Callable[[str, str | None], Awaitable[str]],
     verifier: Callable[[str], tuple[bool, str]],
     max_retries: int = 3,
+    max_snippet_chars: int = 1200,
 ) -> WorkerOutcome:
-    """Runs a subagent in a clean context with deterministic verification retries."""
-    feedback: str | None = None
+    """Runs a subagent in a clean context with accumulated (attempt, candidate, diagnostic) retry history."""
+    retry_history: list[tuple[int, str, str]] = []
     candidate = ""
     for attempt in range(1, max_retries + 1):
+        feedback = (
+            "\n\n".join(
+                f"[Attempt {att} Failed]\nPrior Candidate:\n{snip}\nVerifier Diagnostic: {diag}"
+                for att, snip, diag in retry_history
+            )
+            if retry_history
+            else None
+        )
         candidate = await worker_llm(brief, feedback)
         ok, diagnostic = verifier(candidate)
         if ok:
             return WorkerOutcome(slice_id=slice_id, digest=candidate, verified=True, attempts=attempt)
-        feedback = f"Attempt {attempt} failed verification: {diagnostic}"
+        snippet = (
+            candidate
+            if len(candidate) <= max_snippet_chars
+            else f"{candidate[:max_snippet_chars]}...[truncated]"
+        )
+        retry_history.append((attempt, snippet, diagnostic))
     return WorkerOutcome(slice_id=slice_id, digest=candidate, verified=False, attempts=max_retries)
 
 
